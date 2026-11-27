@@ -27,6 +27,7 @@ from riverml.vision.features import (
     normalize_by_gray_card,
     write_features_jsonl,
 )
+from riverml.vision.preview import PreviewServer, draw_rois_overlay, encode_jpeg
 
 __all__ = [
     "CameraInfo",
@@ -34,6 +35,7 @@ __all__ = [
     "DEFAULT_ROIS",
     "FeatureExtractor",
     "MqttPublisher",
+    "PreviewServer",
     "RoiBox",
     "VisionConfig",
     "bgr_to_cielab",
@@ -43,6 +45,8 @@ __all__ = [
     "compute_frame_hash",
     "crop_roi",
     "delta_e76",
+    "draw_rois_overlay",
+    "encode_jpeg",
     "list_cameras",
     "load_vision_config",
     "michelson_contrast",

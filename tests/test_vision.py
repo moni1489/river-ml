@@ -569,3 +569,161 @@ def test_photo_mode_input_dir_5_synthetic_frames(tmp_path):
     expected_ts = [datetime.strptime(s, "%Y%m%d-%H%M%S").timestamp() for s, _, _ in stamps]
     assert [r.recv_ts for r in rows] == pytest.approx(expected_ts)
     assert rows[-1].dE > 5.0
+
+
+def test_preview_server_snapshot_and_mjpeg_stream_synthetic_frame():
+    import urllib.request
+
+    from riverml.vision.preview import PreviewServer, encode_jpeg
+
+    frame = _make_synthetic_frame(water_bgr=(40, 120, 200))
+    orig = frame.copy()
+
+    with PreviewServer(
+        host="127.0.0.1",
+        port=0,
+        fps=8.0,
+        jpeg_quality=70,
+        rois=ROIS,
+        draw_roi=True,
+    ) as srv:
+        srv.update(frame)
+        # Исходный массив кадра для расчёта признаков не изменяется
+        assert np.array_equal(frame, orig)
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/snapshot", timeout=3.0) as resp:
+            assert resp.status == 200
+            assert resp.headers.get_content_type() == "image/jpeg"
+            snap_bytes = resp.read()
+
+        assert snap_bytes.startswith(b"\xff\xd8")
+        decoded = cv2.imdecode(np.frombuffer(snap_bytes, np.uint8), cv2.IMREAD_COLOR)
+        assert decoded is not None
+        assert decoded.shape == frame.shape
+        # При draw_roi=True изображение отличается от чистого JPEG без оверлея ROI
+        plain_jpeg = encode_jpeg(frame, quality=70, rois=ROIS, draw_roi=False)
+        assert snap_bytes != plain_jpeg
+
+        # Проверяем MJPEG /stream (multipart/x-mixed-replace) и декодируем первый кадр
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/stream", timeout=3.0) as stream:
+            assert stream.status == 200
+            ctype = stream.headers.get("Content-Type", "")
+            assert "multipart/x-mixed-replace" in ctype
+            assert "boundary=frame" in ctype
+
+            boundary_line = stream.readline()
+            assert boundary_line.strip() == b"--frame"
+            headers = {}
+            while True:
+                line = stream.readline()
+                if line in (b"\r\n", b"\n", b""):
+                    break
+                k, v = line.decode("ascii").split(":", 1)
+                headers[k.strip().lower()] = v.strip()
+            part_len = int(headers["content-length"])
+            chunk = stream.read(part_len)
+            assert chunk.startswith(b"\xff\xd8")
+            part_img = cv2.imdecode(np.frombuffer(chunk, np.uint8), cv2.IMREAD_COLOR)
+            assert part_img is not None
+            assert part_img.shape == frame.shape
+
+
+def test_vision_run_preview_cli_flags_and_single_camera_open(tmp_path):
+    import socket
+    import threading
+    import time
+    import urllib.request
+
+    from riverml.vision.__main__ import PhotoController, build_parser
+
+    parser = build_parser()
+    defaults = parser.parse_args(["run"])
+    assert defaults.preview_port == 8090
+    assert defaults.preview_roi is False
+    disabled = parser.parse_args(["run", "--preview-port", "0", "--preview-roi"])
+    assert disabled.preview_port == 0
+    assert disabled.preview_roi is True
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        free_port = int(s.getsockname()[1])
+
+    cfg = load_vision_config("configs/vision.yaml")
+    cfg.rois = dict(ROIS)
+    cfg_file = tmp_path / "vision.yaml"
+    save_vision_config(cfg, cfg_file)
+
+    synth = _make_synthetic_frame(water_bgr=(60, 150, 190))
+    open_calls = 0
+
+    def _fake_read():
+        time.sleep(0.15)
+        return True, synth
+
+    fake_cap = MagicMock()
+    fake_cap.read.side_effect = _fake_read
+
+    def _fake_open(*_args, **_kwargs):
+        nonlocal open_calls
+        open_calls += 1
+        return fake_cap
+
+    snap_result: dict[str, bytes] = {}
+    stop_poll = threading.Event()
+
+    def _poll_snapshot():
+        deadline = time.monotonic() + 3.0
+        while not stop_poll.is_set() and time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{free_port}/snapshot", timeout=0.5) as resp:
+                    if resp.status == 200:
+                        snap_result["bytes"] = resp.read()
+                        return
+            except Exception:
+                time.sleep(0.03)
+
+    t = threading.Thread(target=_poll_snapshot, daemon=True)
+    t.start()
+    try:
+        with patch("riverml.vision.__main__.open_camera", side_effect=_fake_open):
+            rc = vision_main(
+                [
+                    "run",
+                    "--config",
+                    str(cfg_file),
+                    "--frames-dir",
+                    str(tmp_path / "frames"),
+                    "--out",
+                    str(tmp_path / "out.jsonl"),
+                    "--interval",
+                    "0.0",
+                    "--max-frames",
+                    "4",
+                    "--preview-port",
+                    str(free_port),
+                    "--preview-roi",
+                ]
+            )
+    finally:
+        stop_poll.set()
+        t.join(timeout=2.0)
+
+    assert rc == 0
+    assert open_calls == 1
+    assert "bytes" in snap_result
+    img = cv2.imdecode(np.frombuffer(snap_result["bytes"], np.uint8), cv2.IMREAD_COLOR)
+    assert img is not None and img.shape == synth.shape
+
+    # В photo-режиме контроллер тоже пробрасывает захваченный кадр в on_frame для /stream
+    seen_frames: list[np.ndarray] = []
+    ext = FeatureExtractor(rois=ROIS, baseline_frames=2, smooth_frames=1)
+    ctrl = PhotoController(
+        ext,
+        photo_interval_s=600.0,
+        capture_fn=lambda: synth,
+        on_frame=seen_frames.append,
+        save_frames=False,
+    )
+    ctrl.step(now=1000.0)
+    assert len(seen_frames) == 1
+    assert seen_frames[0] is synth

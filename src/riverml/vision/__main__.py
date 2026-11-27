@@ -28,6 +28,7 @@ from riverml.vision.capture import (
     open_camera,
 )
 from riverml.vision.features import FeatureExtractor, MqttPublisher
+from riverml.vision.preview import PreviewServer
 
 _TS_NAME_RE = re.compile(r"(\d{8})[-_](\d{6})")
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
@@ -60,6 +61,7 @@ class PhotoController:
         node: str = "post-1",
         capture_fn: Callable[[], np.ndarray] | None = None,
         emit_fn: Callable[[CameraFeatures], None] | None = None,
+        on_frame: Callable[[np.ndarray], None] | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         save_frames: bool = True,
     ) -> None:
@@ -72,6 +74,7 @@ class PhotoController:
         self.node = node
         self.capture_fn = capture_fn
         self.emit_fn = emit_fn
+        self.on_frame = on_frame
         self.sleep_fn = sleep_fn
         self.save_frames = bool(save_frames)
 
@@ -99,6 +102,8 @@ class PhotoController:
         if self.capture_fn is None:
             raise RuntimeError("capture_fn не задана")
         frame = self.capture_fn()
+        if self.on_frame is not None:
+            self.on_frame(frame)
         frame_path_str: str | None = None
         if self.save_frames:
             self.frames_dir.mkdir(parents=True, exist_ok=True)
@@ -141,6 +146,7 @@ def process_input_dir(
     extractor: FeatureExtractor,
     *,
     emit_fn: Callable[[CameraFeatures], None],
+    on_frame: Callable[[np.ndarray], None] | None = None,
 ) -> list[CameraFeatures]:
     """Обрабатывает все jpg/png из папки (сортировка по YYYYMMDD-HHMMSS или mtime)."""
     if not input_dir.exists() or not input_dir.is_dir():
@@ -155,6 +161,8 @@ def process_input_dir(
         if frame is None:
             print(f"Предупреждение: не удалось прочитать изображение {path}", file=sys.stderr)
             continue
+        if on_frame is not None:
+            on_frame(frame)
         feat = extractor.extract(frame, recv_ts=ts, frame_path=path.as_posix(), capture="photo_scheduled")
         emit_fn(feat)
         results.append(feat)
@@ -193,6 +201,7 @@ def _run_video(
     node: str,
     frames_dir: Path,
     emit_fn: Callable[[CameraFeatures], None],
+    on_frame: Callable[[np.ndarray], None] | None = None,
 ) -> int:
     interval_s = cfg.interval_s if a.interval is None else a.interval
     frame_interval_s = cfg.frame_save_interval_s if a.frame_interval is None else a.frame_interval
@@ -224,6 +233,9 @@ def _run_video(
                 print(f"Предупреждение: не удалось прочитать кадр с камеры {cam}", file=sys.stderr)
                 time.sleep(min(interval_s, 0.5))
                 continue
+
+            if on_frame is not None:
+                on_frame(frame)
 
             now = time.time()
             frame_path_str: str | None = None
@@ -258,6 +270,7 @@ def _run_photo(
     node: str,
     frames_dir: Path,
     emit_fn: Callable[[CameraFeatures], None],
+    on_frame: Callable[[np.ndarray], None] | None = None,
 ) -> int:
     extractor = FeatureExtractor(
         rois=cfg.rois,
@@ -269,7 +282,7 @@ def _run_photo(
     )
 
     if a.input_dir is not None:
-        process_input_dir(Path(a.input_dir), extractor, emit_fn=emit_fn)
+        process_input_dir(Path(a.input_dir), extractor, emit_fn=emit_fn, on_frame=on_frame)
         return 0
 
     photo_interval_s = cfg.photo_interval_s if a.interval is None else a.interval
@@ -283,6 +296,7 @@ def _run_photo(
         node=node,
         capture_fn=lambda: capture_photo(cam, resolution=cfg.resolution, fps=cfg.fps, warmup_frames=5),
         emit_fn=emit_fn,
+        on_frame=on_frame,
     )
 
     tel_client = None
@@ -354,6 +368,21 @@ def cmd_run(a: argparse.Namespace) -> int:
 
     mqtt_pub = MqttPublisher(host=a.host, port=a.port) if a.host else None
 
+    preview: PreviewServer | None = None
+    preview_port = int(getattr(a, "preview_port", 8090))
+    if preview_port > 0:
+        preview = PreviewServer(
+            port=preview_port,
+            fps=8.0,
+            jpeg_quality=70,
+            rois=cfg.rois,
+            draw_roi=bool(getattr(a, "preview_roi", False)),
+        ).start()
+        print(
+            f"HTTP-предпросмотр: http://localhost:{preview.port}/stream и /snapshot",
+            file=sys.stderr,
+        )
+
     def emit_fn(feat: CameraFeatures) -> None:
         line = feat.model_dump_json()
         if out_file is not None:
@@ -363,11 +392,14 @@ def cmd_run(a: argparse.Namespace) -> int:
         if out_file is None and mqtt_pub is None:
             print(line, flush=True)
 
+    on_frame = preview.update if preview is not None else None
     try:
         if mode == "photo":
-            return _run_photo(a, cfg, cam, node, frames_dir, emit_fn)
-        return _run_video(a, cfg, cam, node, frames_dir, emit_fn)
+            return _run_photo(a, cfg, cam, node, frames_dir, emit_fn, on_frame=on_frame)
+        return _run_video(a, cfg, cam, node, frames_dir, emit_fn, on_frame=on_frame)
     finally:
+        if preview is not None:
+            preview.stop()
         if out_file is not None:
             out_file.close()
         if mqtt_pub is not None:
@@ -401,6 +433,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=float, default=None, help="Интервал между кадрами/фото, с")
     p.add_argument("--frame-interval", type=float, default=None, help="Интервал сохранения кадра в video-режиме, с")
     p.add_argument("--max-frames", type=int, default=None, help="Остановиться после N кадров")
+    p.add_argument(
+        "--preview-port",
+        type=int,
+        default=8090,
+        help="HTTP-порт MJPEG/snapshot предпросмотра (по умолчанию 8090; 0 = выключено)",
+    )
+    p.add_argument("--preview-roi", action="store_true", help="Рисовать рамки ROI поверх кадра предпросмотра")
     p.set_defaults(fn=cmd_run)
 
     return ap
