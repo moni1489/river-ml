@@ -176,6 +176,8 @@ def test_service_replay_acid_escalation(tmp_path: Path):
             "0",
             "--out",
             str(out_path),
+            "--classifier",
+            "rules",
             "--rules",
             str(ROOT / "configs" / "rules.yaml"),
             "--detector-config",

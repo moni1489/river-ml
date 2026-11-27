@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,15 +21,40 @@ import yaml
 from riverml.alarm.levels import AlarmConfig, AlarmMachine
 from riverml.context import ContextConfig, WeatherClient, daylight_from_light_raw
 from riverml.detect.mad import MadDetector, MadParams
-from riverml.features.window import FeatureWindow, compute_ec25
+from riverml.features.window import FeatureWindow, WindowFeatures, compute_ec25
 from riverml.models.baseline import LGBMDiurnalBaseline, SeasonalBaseline
+from riverml.models.classifier import load_classifier, predict_proba
 from riverml.models.rules import RuleClassifier
-from riverml.schemas import CameraFeatures, Context, Event, Evidence, Level, Telemetry
+from riverml.schemas import CameraFeatures, Context, EdgeState, Event, EventType, Evidence, Level, Telemetry
 
 DEFAULT_BASELINE_MODELS: dict[str, Path] = {
     "lgbm": Path("exports/models/baseline_lgbm.pkl"),
     "seasonal": Path("exports/models/baseline_seasonal.pkl"),
 }
+DEFAULT_CLASSIFIER_MODEL = Path("exports/models/classifier.pkl")
+DEFAULT_MODEL_CARD = Path("exports/model_card.json")
+
+
+def load_model_version(
+    card_path: Path | str | None,
+    model_artifact: Mapping[str, Any] | None = None,
+) -> str:
+    """Извлекает `model_version` из `model_card.json` или метаданных модели."""
+    if card_path is not None:
+        p = Path(card_path)
+        if p.exists():
+            card = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(card, Mapping):
+                if card.get("model_version"):
+                    return str(card["model_version"])
+                if card.get("best_model"):
+                    return f"{card['best_model']}-1"
+    if isinstance(model_artifact, Mapping):
+        if model_artifact.get("model_version"):
+            return str(model_artifact["model_version"])
+        if model_artifact.get("model_name"):
+            return f"{model_artifact['model_name']}-1"
+    return "model-1"
 
 
 def load_mad_params(path: Path | str) -> MadParams:
@@ -76,13 +101,36 @@ class NodePipeline:
         context_cfg: ContextConfig | None = None,
         baseline_model: Any | None = None,
         baseline_mode: str = "none",
+        ml_model: Mapping[str, Any] | None = None,
+        model_version: str | None = None,
+        camera_only: bool = False,
     ) -> None:
         self.node = node
-        self.channels = tuple(mad_params.eps.keys())
-        self.detector = MadDetector(mad_params, self.channels)
+        self.camera_only = bool(camera_only)
+        if self.camera_only:
+            cam_eps = dict(mad_params.eps)
+            cam_eps.setdefault("dE", 1.0)
+            cam_eps.setdefault("turb", mad_params.eps.get("turb", 0.01))
+            det_params = MadParams(
+                window=mad_params.window,
+                k=mad_params.k,
+                consec=mad_params.consec,
+                min_channels=mad_params.min_channels,
+                max_freeze=mad_params.max_freeze,
+                eps=cam_eps,
+            )
+            self.channels: tuple[str, ...] = ("dE", "turb")
+        else:
+            det_params = mad_params
+            self.channels = tuple(mad_params.eps.keys())
+        self.detector = MadDetector(det_params, self.channels)
         self.alarm = AlarmMachine(alarm_cfg)
         self.window = FeatureWindow(buffer_s=300.0, feature_s=60.0, baseline_s=120.0)
         self.classifier = classifier
+        self.ml_model = ml_model
+        self._model_version = model_version or (
+            load_model_version(None, ml_model) if ml_model is not None else classifier.model_version
+        )
         self.heartbeat_s = float(heartbeat_s)
         self.stale_s = float(stale_s)
         self.context_cfg = context_cfg or ContextConfig()
@@ -98,6 +146,8 @@ class NodePipeline:
         self._channel_baseline_active: dict[str, bool] = {}
 
     def ingest_telemetry(self, msg: Telemetry) -> float:
+        if self.camera_only:
+            return float(msg.recv_ts if msg.recv_ts is not None else msg.ts)
         ts = self.window.push_telemetry(msg)
         if self._last_tel is None or ts >= self._last_tel[0]:
             self._last_tel = (ts, msg)
@@ -214,7 +264,7 @@ class NodePipeline:
     def _detector_sample(self, now: float) -> tuple[dict[str, float | None], CameraFeatures | None, Telemetry | None]:
         sample: dict[str, float | None] = {}
         fresh_tel: Telemetry | None = None
-        if self._last_tel is not None and (now - self._last_tel[0]) <= self.stale_s:
+        if not self.camera_only and self._last_tel is not None and (now - self._last_tel[0]) <= self.stale_s:
             fresh_tel = self._last_tel[1]
             raw_ph = fresh_tel.ph
             raw_tw = fresh_tel.t_water_c
@@ -240,32 +290,62 @@ class NodePipeline:
         fresh_cam: CameraFeatures | None = None
         if self._last_cam is not None and (now - self._last_cam[0]) <= self.stale_s:
             fresh_cam = self._last_cam[1]
+            if self.camera_only:
+                sample["dE"] = fresh_cam.dE
             sample["turb"] = fresh_cam.turbidity
 
         return sample, fresh_cam, fresh_tel
+
+    def _classify(self, wf: WindowFeatures, level: Level) -> tuple[EventType, dict[EventType, float], str]:
+        if self.ml_model is None:
+            event_type, proba = self.classifier.classify(wf, level=level)
+            return event_type, proba, self.classifier.model_version
+
+        proba = predict_proba(wf, self.ml_model)
+        if level is Level.GREEN:
+            return EventType.NORMAL, proba, self._model_version
+
+        best_type, best_p = max(proba.items(), key=lambda kv: kv[1])
+        if best_p < 0.5:
+            return EventType.UNKNOWN, proba, self._model_version
+        return best_type, proba, self._model_version
 
     def step(self, now: float, context: Context | None = None) -> Event | None:
         """Выполняет один тик конвейера на время `now` и возвращает Event при необходимости."""
         now = float(now)
         sample, fresh_cam, fresh_tel = self._detector_sample(now)
         det_step = self.detector.update(sample)
-        wf = self.window.compute(now, state=det_step.state)
 
-        signals = list(det_step.flags)
+        if self.camera_only:
+            signals: list[str] = []
+            for flag in det_step.flags:
+                mapped = "camera_color" if flag == "dE" else ("camera_turbid" if flag == "turb" else flag)
+                if mapped not in signals:
+                    signals.append(mapped)
+        else:
+            signals = list(det_step.flags)
         severity = float(det_step.severity)
 
         if fresh_cam is not None:
             rcfg = self.classifier.cfg
-            if "dE" not in signals and math.isfinite(fresh_cam.dE) and fresh_cam.dE > rcfg.color_de_min:
-                signals.append("dE")
+            turb_thresh = getattr(rcfg, "turbid_delta_min", rcfg.turbid_delta_turbidity_min)
+            if math.isfinite(fresh_cam.dE) and fresh_cam.dE > rcfg.color_de_min:
+                if "camera_color" not in signals:
+                    signals.append("camera_color")
                 severity = max(severity, fresh_cam.dE / rcfg.color_de_min)
-            if (
-                "foam_frac" not in signals
-                and math.isfinite(fresh_cam.foam_frac)
-                and fresh_cam.foam_frac > rcfg.foam_frac_min
-            ):
-                signals.append("foam_frac")
+            if math.isfinite(fresh_cam.turbidity) and fresh_cam.turbidity > turb_thresh:
+                if "camera_turbid" not in signals:
+                    signals.append("camera_turbid")
+                severity = max(severity, fresh_cam.turbidity / turb_thresh)
+            if math.isfinite(fresh_cam.foam_frac) and fresh_cam.foam_frac > rcfg.foam_frac_min:
+                if "camera_foam" not in signals:
+                    signals.append("camera_foam")
                 severity = max(severity, fresh_cam.foam_frac / rcfg.foam_frac_min)
+
+        win_state = det_step.state
+        if win_state is EdgeState.NORMAL and any(s.startswith("camera_") for s in signals):
+            win_state = EdgeState.SUSPECT
+        wf = self.window.compute(now, state=win_state)
 
         ctx = context or Context()
         daylight = ctx.daylight
@@ -296,7 +376,7 @@ class NodePipeline:
         if self._event_id is None:
             self._event_id = uuid.uuid4().hex
 
-        event_type, proba = self.classifier.classify(wf, level=level_out.level)
+        event_type, proba, model_ver = self._classify(wf, level_out.level)
         ev = Event(
             event_id=self._event_id,
             node=self.node,
@@ -315,7 +395,7 @@ class NodePipeline:
                 downgraded=level_out.downgraded,
             ),
             evidence=Evidence(telemetry_seq=wf.telemetry_seq, frame=wf.latest_frame),
-            model_version=self.classifier.model_version,
+            model_version=model_ver,
         )
 
         if level_out.level is Level.GREEN:
@@ -344,6 +424,9 @@ class RiverService:
         baseline_model: Any | None = None,
         baseline_mode: str = "none",
         weather_retry_s: float = 60.0,
+        ml_model: Mapping[str, Any] | None = None,
+        model_version: str | None = None,
+        camera_only: bool = False,
     ) -> None:
         self.mad_params = mad_params
         self.alarm_cfg = alarm_cfg
@@ -357,6 +440,9 @@ class RiverService:
         self.baseline_model = baseline_model
         self.baseline_mode = baseline_mode
         self.weather_retry_s = float(weather_retry_s)
+        self.ml_model = ml_model
+        self.model_version = model_version
+        self.camera_only = bool(camera_only)
         self._last_empty_weather_ts: float | None = None
         self.nodes: dict[str, NodePipeline] = {}
         self._lock = threading.Lock()
@@ -373,11 +459,16 @@ class RiverService:
                 context_cfg=self.context_cfg,
                 baseline_model=self.baseline_model,
                 baseline_mode=self.baseline_mode,
+                ml_model=self.ml_model,
+                model_version=self.model_version,
+                camera_only=self.camera_only,
             )
             self.nodes[node] = pipe
         return pipe
 
     def ingest_telemetry(self, msg: Telemetry) -> None:
+        if self.camera_only:
+            return
         if self.node_filter is not None and msg.node != self.node_filter:
             return
         with self._lock:
@@ -434,9 +525,15 @@ class RiverService:
 def _load_replay_stream(
     replay_dir: Path,
     node_filter: str | None = None,
+    *,
+    camera_only: bool = False,
 ) -> list[tuple[float, int, str, Telemetry | CameraFeatures]]:
     tel_path = replay_dir / "telemetry.jsonl"
-    if not tel_path.exists():
+    cam_path = replay_dir / "camera.jsonl"
+    if camera_only:
+        if not cam_path.exists():
+            raise FileNotFoundError(f"Не найден файл камеры: {cam_path}")
+    elif not tel_path.exists():
         raise FileNotFoundError(f"Не найден файл телеметрии: {tel_path}")
 
     items: list[tuple[float, int, str, Telemetry | CameraFeatures]] = []
@@ -460,8 +557,9 @@ def _load_replay_stream(
                 continue
             items.append((ts, order, kind, msg))
 
-    _read_jsonl(tel_path, "telemetry", 0)
-    _read_jsonl(replay_dir / "camera.jsonl", "camera", 1)
+    if not camera_only:
+        _read_jsonl(tel_path, "telemetry", 0)
+    _read_jsonl(cam_path, "camera", 1)
     items.sort(key=lambda item: (item[0], item[1]))
     return items
 
@@ -475,7 +573,11 @@ def run_replay(
     node: str | None = None,
 ) -> list[Event]:
     """Проигрывает сохранённую сессию по `recv_ts` с шагом тика `tick_s`."""
-    stream = _load_replay_stream(Path(replay_dir), node_filter=node or service.node_filter)
+    stream = _load_replay_stream(
+        Path(replay_dir),
+        node_filter=node or service.node_filter,
+        camera_only=service.camera_only,
+    )
     if not stream:
         return []
 
@@ -530,9 +632,13 @@ def run_mqtt(
             return
         connected.set()
         node_pat = node or "+"
-        c.subscribe(f"{prefix}/{node_pat}/telemetry")
-        c.subscribe(f"{prefix}/{node_pat}/camera")
-        print(f"MQTT подключён {host}:{port}, подписка {prefix}/{node_pat}/{{telemetry,camera}}", file=sys.stderr)
+        if service.camera_only:
+            c.subscribe(f"{prefix}/{node_pat}/camera")
+            print(f"MQTT подключён {host}:{port}, подписка {prefix}/{node_pat}/camera (camera-only)", file=sys.stderr)
+        else:
+            c.subscribe(f"{prefix}/{node_pat}/telemetry")
+            c.subscribe(f"{prefix}/{node_pat}/camera")
+            print(f"MQTT подключён {host}:{port}, подписка {prefix}/{node_pat}/{{telemetry,camera}}", file=sys.stderr)
 
     def on_disconnect(_c, _ud, _flags, rc, _props=None):
         connected.clear()
@@ -591,6 +697,24 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--speed", type=float, default=1.0, help="Ускорение replay (0 — без пауз)")
     ap.add_argument("--out", type=Path, default=Path("data/events.jsonl"), help="Путь вывода Event JSONL")
     ap.add_argument("--rules", type=Path, default=Path("configs/rules.yaml"), help="Конфиг правил")
+    ap.add_argument(
+        "--classifier",
+        choices=("rules", "model"),
+        default="model" if DEFAULT_CLASSIFIER_MODEL.exists() else "rules",
+        help="Классификатор событий: rules или model (по умолчанию model при наличии classifier.pkl)",
+    )
+    ap.add_argument(
+        "--classifier-model",
+        type=Path,
+        default=DEFAULT_CLASSIFIER_MODEL,
+        help="Путь к .pkl ML-классификатора (по умолчанию exports/models/classifier.pkl)",
+    )
+    ap.add_argument(
+        "--model-card",
+        type=Path,
+        default=DEFAULT_MODEL_CARD,
+        help="Путь к карточке модели JSON (по умолчанию exports/model_card.json)",
+    )
     ap.add_argument("--detector-config", type=Path, default=Path("configs/detector.yaml"), help="Конфиг MAD")
     ap.add_argument("--alarm-config", type=Path, default=Path("configs/alarm.yaml"), help="Конфиг AlarmMachine")
     ap.add_argument(
@@ -611,6 +735,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Путь к .pkl суточной модели (по умолчанию exports/models/baseline_lgbm.pkl)",
     )
+    ap.add_argument("--camera-only", action="store_true", help="Режим только по камере (без телеметрии)")
     ap.add_argument("--node", default=None, help="Фильтр по имени поста (node)")
     return ap
 
@@ -620,6 +745,12 @@ def main(argv: list[str] | None = None) -> int:
     mad_params = load_mad_params(args.detector_config)
     alarm_cfg = AlarmConfig.from_yaml(args.alarm_config)
     classifier = RuleClassifier.from_yaml(args.rules)
+    if args.classifier == "model":
+        ml_model = load_classifier(args.classifier_model)
+        model_version = load_model_version(args.model_card, ml_model)
+    else:
+        ml_model = None
+        model_version = classifier.model_version
     if args.context_config.exists() or args.context_config != Path("configs/context.yaml"):
         context_cfg = ContextConfig.from_yaml(args.context_config)
     else:
@@ -635,6 +766,9 @@ def main(argv: list[str] | None = None) -> int:
         context_cfg=context_cfg,
         baseline_model=baseline_model,
         baseline_mode=args.baseline,
+        ml_model=ml_model,
+        model_version=model_version,
+        camera_only=args.camera_only,
     )
     if args.replay is not None:
         run_replay(args.replay, service, speed=args.speed, node=args.node)
