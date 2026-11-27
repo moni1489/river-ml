@@ -1,0 +1,46 @@
+"""Модуль компьютерного зрения для оценки цвета, мутности, пены и текстуры воды."""
+from __future__ import annotations
+
+from riverml.vision.capture import (
+    DEFAULT_ROIS,
+    CameraInfo,
+    RoiBox,
+    VisionConfig,
+    calibrate,
+    list_cameras,
+    load_vision_config,
+    open_camera,
+    save_vision_config,
+)
+from riverml.vision.features import (
+    FeatureExtractor,
+    MqttPublisher,
+    bgr_to_cielab,
+    compute_features,
+    crop_roi,
+    delta_e76,
+    michelson_contrast,
+    normalize_by_gray_card,
+    write_features_jsonl,
+)
+
+__all__ = [
+    "CameraInfo",
+    "DEFAULT_ROIS",
+    "FeatureExtractor",
+    "MqttPublisher",
+    "RoiBox",
+    "VisionConfig",
+    "bgr_to_cielab",
+    "calibrate",
+    "compute_features",
+    "crop_roi",
+    "delta_e76",
+    "list_cameras",
+    "load_vision_config",
+    "michelson_contrast",
+    "normalize_by_gray_card",
+    "open_camera",
+    "save_vision_config",
+    "write_features_jsonl",
+]

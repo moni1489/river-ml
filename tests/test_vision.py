@@ -1,0 +1,245 @@
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import cv2
+import numpy as np
+import pytest
+
+from riverml.schemas import CameraFeatures
+from riverml.vision import (
+    FeatureExtractor,
+    MqttPublisher,
+    bgr_to_cielab,
+    compute_features,
+    load_vision_config,
+    normalize_by_gray_card,
+    save_vision_config,
+    write_features_jsonl,
+)
+from riverml.vision.__main__ import main as vision_main
+
+ROIS = {
+    "water": (100, 20, 120, 100),
+    "gray": (10, 20, 60, 60),
+    "checker": (100, 140, 120, 80),
+}
+
+
+def _make_synthetic_frame(
+    water_bgr: tuple[int, int, int] = (140, 130, 110),
+    gray_bgr: tuple[int, int, int] = (128, 128, 128),
+    checker_low: int = 30,
+    checker_high: int = 220,
+    checker_tile: int = 10,
+    checker_blur_ksize: int = 0,
+    foam_top_rows: int = 0,
+    foam_bottom_rows: int = 0,
+    water_noise_std: float = 0.0,
+    seed: int = 42,
+) -> np.ndarray:
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+
+    # Серая карточка
+    gx, gy, gw, gh = ROIS["gray"]
+    frame[gy : gy + gh, gx : gx + gw] = np.array(gray_bgr, dtype=np.uint8)
+
+    # Область воды
+    wx, wy, ww, wh = ROIS["water"]
+    water_patch = np.full((wh, ww, 3), water_bgr, dtype=np.float64)
+    if water_noise_std > 0:
+        rng = np.random.default_rng(seed)
+        water_patch += rng.normal(0.0, water_noise_std, size=water_patch.shape)
+    water_u8 = np.clip(water_patch, 0, 255).astype(np.uint8)
+    if foam_top_rows > 0:
+        water_u8[:foam_top_rows, :] = (255, 255, 255)
+    if foam_bottom_rows > 0:
+        water_u8[-foam_bottom_rows:, :] = (255, 255, 255)
+    frame[wy : wy + wh, wx : wx + ww] = water_u8
+
+    # Шахматка
+    cx, cy, cw, ch = ROIS["checker"]
+    yy, xx = np.indices((ch, cw))
+    board = (((yy // checker_tile) + (xx // checker_tile)) % 2) == 0
+    checker_gray = np.where(board, checker_high, checker_low).astype(np.uint8)
+    checker_bgr = np.repeat(checker_gray[..., None], 3, axis=2)
+    if checker_blur_ksize > 1:
+        k = checker_blur_ksize if checker_blur_ksize % 2 == 1 else checker_blur_ksize + 1
+        checker_bgr = cv2.GaussianBlur(checker_bgr, (k, k), sigmaX=k / 2.0)
+    frame[cy : cy + ch, cx : cx + cw] = checker_bgr
+
+    return frame
+
+
+def test_color_shift_produces_high_delta_e():
+    base_frame = _make_synthetic_frame(water_bgr=(150, 140, 120))
+    ext = FeatureExtractor(rois=ROIS, baseline_frames=15)
+
+    for i in range(15):
+        f = ext.extract(base_frame, recv_ts=1000.0 + i)
+        assert isinstance(f, CameraFeatures)
+        assert f.dE == pytest.approx(0.0, abs=1e-6)
+        assert 0.0 <= f.L <= 100.0
+        assert -128.0 <= f.a <= 127.0
+        assert -128.0 <= f.b <= 127.0
+
+    # Цветной сдвиг (вода порыжела/позеленела)
+    shifted = _make_synthetic_frame(water_bgr=(40, 120, 200))
+    f_shift = ext.extract(shifted, recv_ts=1020.0)
+    assert f_shift.dE > 5.0
+
+
+def test_checkerboard_blur_increases_turbidity():
+    clear_frame = _make_synthetic_frame(checker_low=20, checker_high=230, checker_tile=6)
+    ext = FeatureExtractor(rois=ROIS, baseline_frames=3)
+    for i in range(3):
+        f_clear = ext.extract(clear_frame, recv_ts=float(i))
+        assert f_clear.turbidity == pytest.approx(0.0, abs=1e-6)
+
+    # Сильное размытие шахматки (имитация взвеси/мутности)
+    turbid_frame = _make_synthetic_frame(
+        checker_low=20,
+        checker_high=230,
+        checker_tile=6,
+        checker_blur_ksize=25,
+    )
+    f_turbid = ext.extract(turbid_frame, recv_ts=10.0)
+    assert 0.3 < f_turbid.turbidity <= 1.0
+
+
+def test_white_stripe_at_top_triggers_foam_frac():
+    clean = _make_synthetic_frame(water_bgr=(140, 120, 90), foam_top_rows=0)
+    f_clean = compute_features(clean, ROIS, baseline_lab=(50.0, 0.0, 0.0), baseline_contrast=0.8)
+    assert f_clean.foam_frac == pytest.approx(0.0)
+
+    # Белая полоса в верхних 20% ROI воды (10 строк из 20 верхних при h=100 → ~0.5)
+    foamy = _make_synthetic_frame(water_bgr=(140, 120, 90), foam_top_rows=10)
+    f_foamy = compute_features(foamy, ROIS, baseline_lab=(50.0, 0.0, 0.0), baseline_contrast=0.8)
+    assert f_foamy.foam_frac > 0.0
+    assert f_foamy.foam_frac == pytest.approx(0.5, abs=0.05)
+
+    # Белая полоса снизу не должна попадать в верхние 20%
+    bottom_white = _make_synthetic_frame(water_bgr=(140, 120, 90), foam_bottom_rows=15)
+    f_bottom = compute_features(bottom_white, ROIS, baseline_lab=(50.0, 0.0, 0.0), baseline_contrast=0.8)
+    assert f_bottom.foam_frac == pytest.approx(0.0)
+
+
+def test_gray_card_normalization_and_texture():
+    # Имитация тёплой/тусклой засветки: серая карточка ушла в (64, 96, 128)
+    # И вода масштабирована теми же коэффициентами: (70, 90, 110)
+    ref = _make_synthetic_frame(water_bgr=(140, 120, 110), gray_bgr=(128, 128, 128))
+    tinted = _make_synthetic_frame(water_bgr=(70, 90, 110), gray_bgr=(64, 96, 128))
+
+    norm = normalize_by_gray_card(tinted, ROIS["gray"], target=128.0)
+    gray_patch = norm[ROIS["gray"][1] : ROIS["gray"][1] + ROIS["gray"][3], ROIS["gray"][0] : ROIS["gray"][0] + ROIS["gray"][2]]
+    assert np.allclose(gray_patch.mean(axis=(0, 1)), [128.0, 128.0, 128.0], atol=1.5)
+
+    f_ref = compute_features(ref, ROIS)
+    f_tinted = compute_features(
+        tinted,
+        ROIS,
+        baseline_lab=(f_ref.L, f_ref.a, f_ref.b),
+        baseline_contrast=0.8,
+    )
+    assert f_tinted.dE < 1.5
+
+    # Проверка текстуры (Лапласиан): шумная вода имеет существенно больший std лапласиана
+    flat = _make_synthetic_frame(water_noise_std=0.0)
+    rippled = _make_synthetic_frame(water_noise_std=18.0)
+    assert compute_features(rippled, ROIS).texture > compute_features(flat, ROIS).texture + 5.0
+
+
+def test_cielab_units_scale():
+    white = np.full((10, 10, 3), 255, dtype=np.uint8)
+    black = np.zeros((10, 10, 3), dtype=np.uint8)
+    L_w, a_w, b_w = bgr_to_cielab(white)
+    L_b, a_b, b_b = bgr_to_cielab(black)
+    assert L_w.mean() == pytest.approx(100.0, abs=0.5)
+    assert L_b.mean() == pytest.approx(0.0, abs=0.5)
+    assert abs(a_w.mean()) < 1.0 and abs(b_w.mean()) < 1.0
+
+
+def test_camera_features_schema_jsonl_and_config(tmp_path):
+    # Дефолтный configs/vision.yaml валиден и загружается
+    default_cfg_path = Path("configs/vision.yaml")
+    assert default_cfg_path.exists()
+    cfg = load_vision_config(default_cfg_path)
+    assert set(cfg.rois) == {"water", "gray", "checker"}
+    assert cfg.node == "post-1"
+
+    # Сохранение/загрузка копии конфига
+    copy_cfg = tmp_path / "vision.yaml"
+    save_vision_config(cfg, copy_cfg)
+    reloaded = load_vision_config(copy_cfg)
+    assert reloaded.rois == cfg.rois
+    assert reloaded.baseline_frames == cfg.baseline_frames
+
+    # Запись jsonl и валидация через CameraFeatures
+    frame = _make_synthetic_frame()
+    feat = compute_features(frame, ROIS, node="post-1", recv_ts=1234.5, frame_path="data/frames/test.jpg")
+    out_jsonl = tmp_path / "camera.jsonl"
+    write_features_jsonl(out_jsonl, feat)
+
+    lines = out_jsonl.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 1
+    parsed = CameraFeatures.model_validate_json(lines[0])
+    assert parsed.node == "post-1"
+    assert parsed.frame == "data/frames/test.jpg"
+    assert json.loads(lines[0])["dE"] == pytest.approx(0.0)
+
+
+def test_mqtt_publisher_version2_and_cli_run_smoke(tmp_path):
+    fake_client = MagicMock()
+    with patch("paho.mqtt.client.Client", return_value=fake_client) as mock_cls:
+        import paho.mqtt.client as mqtt
+
+        pub = MqttPublisher(host="127.0.0.1", port=1883)
+        mock_cls.assert_called_once_with(mqtt.CallbackAPIVersion.VERSION2)
+        feat = compute_features(_make_synthetic_frame(), ROIS, node="post-1", recv_ts=42.0)
+        pub.publish(feat)
+        pub.close()
+
+        fake_client.connect_async.assert_called_once_with("127.0.0.1", 1883)
+        fake_client.loop_start.assert_called_once()
+        fake_client.publish.assert_called_once()
+        topic, payload = fake_client.publish.call_args[0]
+        assert topic == "water/post-1/camera"
+        assert CameraFeatures.model_validate_json(payload).recv_ts == 42.0
+
+    # Smoke-тест CLI `run` с замоканной камерой (без физического устройства)
+    cfg = load_vision_config("configs/vision.yaml")
+    cfg.rois = dict(ROIS)
+    cfg_file = tmp_path / "vision.yaml"
+    save_vision_config(cfg, cfg_file)
+
+    fake_cap = MagicMock()
+    fake_cap.read.return_value = (True, _make_synthetic_frame())
+    out_jsonl = tmp_path / "out.jsonl"
+    frames_dir = tmp_path / "frames"
+
+    with patch("riverml.vision.__main__.open_camera", return_value=fake_cap):
+        rc = vision_main(
+            [
+                "run",
+                "--config",
+                str(cfg_file),
+                "--cam",
+                "0",
+                "--out",
+                str(out_jsonl),
+                "--frames-dir",
+                str(frames_dir),
+                "--interval",
+                "0.0",
+                "--frame-interval",
+                "30.0",
+                "--max-frames",
+                "2",
+            ]
+        )
+    assert rc == 0
+    fake_cap.release.assert_called_once()
+    rows = [CameraFeatures.model_validate_json(line) for line in out_jsonl.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 2
+    assert rows[0].frame is not None and Path(rows[0].frame).exists()
+    assert rows[1].frame is None
