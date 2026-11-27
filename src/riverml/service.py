@@ -26,6 +26,7 @@ from riverml.models.baseline import LGBMDiurnalBaseline, SeasonalBaseline
 from riverml.models.classifier import load_classifier, predict_proba
 from riverml.models.rules import RuleClassifier
 from riverml.schemas import CameraFeatures, Context, EdgeState, Event, EventType, Evidence, Level, Telemetry
+from riverml.vision.capture import VisionConfig, load_vision_config
 
 DEFAULT_BASELINE_MODELS: dict[str, Path] = {
     "lgbm": Path("exports/models/baseline_lgbm.pkl"),
@@ -98,6 +99,8 @@ class NodePipeline:
         *,
         heartbeat_s: float = 30.0,
         stale_s: float = 30.0,
+        cam_stale_s: float | None = None,
+        photo_cam_stale_s: float = 1200.0,
         context_cfg: ContextConfig | None = None,
         baseline_model: Any | None = None,
         baseline_mode: str = "none",
@@ -125,14 +128,16 @@ class NodePipeline:
             self.channels = tuple(mad_params.eps.keys())
         self.detector = MadDetector(det_params, self.channels)
         self.alarm = AlarmMachine(alarm_cfg)
-        self.window = FeatureWindow(buffer_s=300.0, feature_s=60.0, baseline_s=120.0)
+        self.stale_s = float(stale_s)
+        self.cam_stale_s = float(stale_s if cam_stale_s is None else cam_stale_s)
+        self.photo_cam_stale_s = float(photo_cam_stale_s)
+        self.window = FeatureWindow(buffer_s=max(300.0, self.cam_stale_s), feature_s=60.0, baseline_s=120.0)
         self.classifier = classifier
         self.ml_model = ml_model
         self._model_version = model_version or (
             load_model_version(None, ml_model) if ml_model is not None else classifier.model_version
         )
         self.heartbeat_s = float(heartbeat_s)
-        self.stale_s = float(stale_s)
         self.context_cfg = context_cfg or ContextConfig()
         self.baseline_mode = (baseline_mode or "none").lower()
         self.baseline_model = baseline_model if self.baseline_mode != "none" else None
@@ -293,11 +298,15 @@ class NodePipeline:
             sample["t_water"] = (raw_tw - expected["t_water"]) if (raw_tw is not None and "t_water" in expected) else raw_tw
 
         fresh_cam: CameraFeatures | None = None
-        if self._last_cam is not None and (now - self._last_cam[0]) <= self.stale_s:
-            fresh_cam = self._last_cam[1]
-            if self.camera_only:
-                sample["dE"] = fresh_cam.dE
-            sample["turb"] = fresh_cam.turbidity
+        if self._last_cam is not None:
+            cam_timeout = self.cam_stale_s
+            if self._last_cam[1].capture in ("photo_scheduled", "photo_burst"):
+                cam_timeout = max(cam_timeout, self.photo_cam_stale_s)
+            if (now - self._last_cam[0]) <= cam_timeout:
+                fresh_cam = self._last_cam[1]
+                if self.camera_only:
+                    sample["dE"] = fresh_cam.dE
+                sample["turb"] = fresh_cam.turbidity
 
         return sample, fresh_cam, fresh_tel
 
@@ -427,6 +436,8 @@ class RiverService:
         node_filter: str | None = None,
         publisher: Callable[[Event], None] | None = None,
         heartbeat_s: float = 30.0,
+        cam_stale_s: float | None = None,
+        photo_cam_stale_s: float = 1200.0,
         context_cfg: ContextConfig | None = None,
         weather_client: WeatherClient | None = None,
         baseline_model: Any | None = None,
@@ -443,6 +454,8 @@ class RiverService:
         self.node_filter = node_filter
         self.publisher = publisher
         self.heartbeat_s = float(heartbeat_s)
+        self.cam_stale_s = cam_stale_s
+        self.photo_cam_stale_s = float(photo_cam_stale_s)
         self.context_cfg = context_cfg or ContextConfig()
         self.weather_client = weather_client if weather_client is not None else WeatherClient(self.context_cfg)
         self.baseline_model = baseline_model
@@ -464,6 +477,8 @@ class RiverService:
                 self.alarm_cfg,
                 self.classifier,
                 heartbeat_s=self.heartbeat_s,
+                cam_stale_s=self.cam_stale_s,
+                photo_cam_stale_s=self.photo_cam_stale_s,
                 context_cfg=self.context_cfg,
                 baseline_model=self.baseline_model,
                 baseline_mode=self.baseline_mode,
@@ -732,6 +747,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Конфиг погодного контекста и освещённости",
     )
     ap.add_argument(
+        "--vision-config",
+        type=Path,
+        default=Path("configs/vision.yaml"),
+        help="Конфиг камеры (в photo-режиме таймаут камеры = 2 * photo_interval_s)",
+    )
+    ap.add_argument(
         "--baseline",
         choices=("none", "seasonal", "lgbm"),
         default="none",
@@ -765,12 +786,21 @@ def main(argv: list[str] | None = None) -> int:
         context_cfg = ContextConfig()
     baseline_model = load_baseline_model(args.baseline, args.baseline_model)
 
+    if args.vision_config.exists() or args.vision_config != Path("configs/vision.yaml"):
+        vision_cfg = load_vision_config(args.vision_config)
+    else:
+        vision_cfg = VisionConfig()
+    photo_cam_stale_s = 2.0 * vision_cfg.photo_interval_s
+    cam_stale_s = photo_cam_stale_s if vision_cfg.mode == "photo" else None
+
     service = RiverService(
         mad_params,
         alarm_cfg,
         classifier,
         out_path=args.out,
         node_filter=args.node,
+        cam_stale_s=cam_stale_s,
+        photo_cam_stale_s=photo_cam_stale_s,
         context_cfg=context_cfg,
         baseline_model=baseline_model,
         baseline_mode=args.baseline,

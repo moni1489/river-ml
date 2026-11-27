@@ -6,9 +6,13 @@ import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import yaml
+
+if TYPE_CHECKING:
+    import numpy as np
 
 RoiBox = tuple[int, int, int, int]
 ROI_NAMES: tuple[str, ...] = ("water", "gray", "checker")
@@ -48,7 +52,13 @@ class VisionConfig:
 
     cam: int = 0
     node: str = "post-1"
+    mode: str = "video"
     interval_s: float = 2.0
+    photo_interval_s: float = 600.0
+    burst_on_suspect: int = 3
+    burst_gap_s: float = 2.0
+    baseline_photos: int = 6
+    photo_baseline_path: str = "data/cache/photo_baseline.json"
     frame_save_interval_s: float = 30.0
     frames_dir: str = "data/frames"
     baseline_frames: int = 15
@@ -152,10 +162,27 @@ def load_vision_config(path: Path | str) -> VisionConfig:
     if smooth_frames < 1:
         raise ValueError(f"smooth_frames должен быть >= 1, получено: {smooth_frames}")
 
+    mode = str(data.get("mode", "video")).strip().lower()
+    if mode not in ("video", "photo"):
+        raise ValueError(f"mode должен быть 'video' или 'photo', получено: {mode!r}")
+
+    photo_interval_s = float(data.get("photo_interval_s", 600.0))
+    burst_on_suspect = int(data.get("burst_on_suspect", 3))
+    burst_gap_s = float(data.get("burst_gap_s", 2.0))
+    baseline_photos = int(data.get("baseline_photos", 6))
+    if photo_interval_s <= 0 or burst_on_suspect < 1 or burst_gap_s < 0 or baseline_photos < 1:
+        raise ValueError("Некорректные параметры photo-режима в vision.yaml")
+
     return VisionConfig(
         cam=int(data.get("cam", 0)),
         node=str(data.get("node", "post-1")),
+        mode=mode,
         interval_s=float(data.get("interval_s", 2.0)),
+        photo_interval_s=photo_interval_s,
+        burst_on_suspect=burst_on_suspect,
+        burst_gap_s=burst_gap_s,
+        baseline_photos=baseline_photos,
+        photo_baseline_path=str(data.get("photo_baseline_path", "data/cache/photo_baseline.json")),
         frame_save_interval_s=float(data.get("frame_save_interval_s", 30.0)),
         frames_dir=str(data.get("frames_dir", "data/frames")),
         baseline_frames=int(data.get("baseline_frames", 15)),
@@ -174,7 +201,13 @@ def save_vision_config(cfg: VisionConfig, path: Path | str) -> Path:
     payload = {
         "cam": int(cfg.cam),
         "node": cfg.node,
+        "mode": cfg.mode,
         "interval_s": float(cfg.interval_s),
+        "photo_interval_s": float(cfg.photo_interval_s),
+        "burst_on_suspect": int(cfg.burst_on_suspect),
+        "burst_gap_s": float(cfg.burst_gap_s),
+        "baseline_photos": int(cfg.baseline_photos),
+        "photo_baseline_path": cfg.photo_baseline_path,
         "frame_save_interval_s": float(cfg.frame_save_interval_s),
         "frames_dir": cfg.frames_dir,
         "baseline_frames": int(cfg.baseline_frames),
@@ -261,6 +294,27 @@ def open_camera(
             file=sys.stderr,
         )
     return cap
+
+
+def capture_photo(
+    cam: int,
+    resolution: tuple[int, int] = DEFAULT_RESOLUTION,
+    fps: float | None = None,
+    warmup_frames: int = 5,
+) -> "np.ndarray":
+    """Открывает камеру только на один снимок: open -> прогрев N кадров -> 1 кадр -> release."""
+    cap = open_camera(cam, resolution=resolution, fps=fps)
+    frame = None
+    try:
+        for _ in range(max(1, int(warmup_frames))):
+            ok, candidate = cap.read()
+            if ok and candidate is not None:
+                frame = candidate
+    finally:
+        cap.release()
+    if frame is None:
+        raise RuntimeError(f"Камера {cam} открылась, но не удалось получить снимок")
+    return frame
 
 
 def calibrate(

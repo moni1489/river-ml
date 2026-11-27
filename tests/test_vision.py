@@ -434,3 +434,138 @@ def test_surface_roi_for_foam_and_union_in_config():
     f_surf = compute_features(frame, rois_with_surface, baseline_lab=(50.0, 0.0, 0.0), baseline_contrast=0.8)
     assert f_old.foam_frac == pytest.approx(0.0)
     assert f_surf.foam_frac > 0.0
+
+
+def test_capture_photo_opens_warms_5_frames_and_releases():
+    from riverml.vision import capture_photo
+
+    cap = _make_fake_cap(opened=True, actual_width=1280, actual_height=720, frame_shape=(720, 1280))
+    with patch("riverml.vision.capture.cv2.VideoCapture", return_value=cap):
+        frame = capture_photo(0, resolution=(1280, 720), warmup_frames=5)
+    assert frame.shape == (720, 1280, 3)
+    assert cap._events.count("read") == 5
+    cap.release.assert_called_once()
+
+
+def test_photo_mode_burst_on_suspect_and_rolling_baseline_persistence(tmp_path):
+    from riverml.schemas import EdgeState, Telemetry
+    from riverml.vision.__main__ import PhotoController
+
+    cache_path = tmp_path / "photo_baseline.json"
+    frames_dir = tmp_path / "frames"
+    base_frame = _make_synthetic_frame(water_bgr=(150, 140, 120))
+    shifted_frame = _make_synthetic_frame(water_bgr=(40, 120, 200))
+
+    ext = FeatureExtractor(
+        rois=ROIS,
+        node="post-1",
+        baseline_frames=6,
+        smooth_frames=1,
+        baseline_rolling=True,
+        baseline_cache_path=cache_path,
+    )
+
+    current_frame = base_frame
+    emitted: list[CameraFeatures] = []
+    sleeps: list[float] = []
+    ctrl = PhotoController(
+        ext,
+        photo_interval_s=600.0,
+        burst_on_suspect=3,
+        burst_gap_s=2.0,
+        burst_cooldown_s=60.0,
+        frames_dir=frames_dir,
+        node="post-1",
+        capture_fn=lambda: current_frame,
+        emit_fn=emitted.append,
+        sleep_fn=sleeps.append,
+        save_frames=False,
+    )
+
+    # 3 плановых снимка (по 600 с) заполняют базу и сохраняют photo_baseline.json
+    t = 1_700_000_000.0
+    for step_idx in range(3):
+        out = ctrl.step(now=t + step_idx * 600.0)
+        assert len(out) == 1
+        assert out[0].capture == "photo_scheduled"
+    assert cache_path.exists()
+
+    # Эмулируем поток телеметрии: normal -> suspect -> alarm -> suspect в течение 60 с
+    # Должна запуститься РОВНО ОДНА серия из 3 снимков
+    t_burst = t + 1250.0
+    assert not ctrl.on_telemetry(Telemetry(node="post-1", ts=int(t_burst), seq=1, edge_state=EdgeState.NORMAL), now=t_burst)
+    assert ctrl.on_telemetry(Telemetry(node="post-1", ts=int(t_burst + 5), seq=2, edge_state=EdgeState.SUSPECT), now=t_burst + 5)
+    assert not ctrl.on_telemetry(Telemetry(node="post-1", ts=int(t_burst + 10), seq=3, edge_state=EdgeState.ALARM), now=t_burst + 10)
+
+    current_frame = shifted_frame
+    burst_out = ctrl.step(now=t_burst + 5)
+    assert len(burst_out) == 3
+    assert all(f.capture == "photo_burst" for f in burst_out)
+    assert all(f.dE > 5.0 for f in burst_out)
+    assert sleeps == [2.0, 2.0]
+
+    # Повторный suspect до истечения 60 с игнорируется
+    assert not ctrl.on_telemetry(Telemetry(node="post-1", ts=int(t_burst + 30), seq=4, edge_state=EdgeState.SUSPECT), now=t_burst + 30)
+    assert ctrl.step(now=t_burst + 30) == []
+
+    # После перезапуска новый FeatureExtractor подхватывает базу из photo_baseline.json (burst-снимки её не испортили)
+    ext_restarted = FeatureExtractor(
+        rois=ROIS,
+        node="post-1",
+        baseline_frames=6,
+        smooth_frames=1,
+        baseline_rolling=True,
+        baseline_cache_path=cache_path,
+    )
+    assert len(ext_restarted._lab_hist) == 3
+    f_after_restart = ext_restarted.extract(shifted_frame, recv_ts=t_burst + 100.0, capture="photo_burst")
+    assert f_after_restart.dE > 5.0
+
+
+def test_photo_mode_input_dir_5_synthetic_frames(tmp_path):
+    from datetime import datetime
+
+    cfg = load_vision_config("configs/vision.yaml")
+    cfg.mode = "photo"
+    cfg.rois = dict(ROIS)
+    cfg.baseline_photos = 6
+    cfg.photo_baseline_path = str(tmp_path / "cache" / "photo_baseline.json")
+    cfg_file = tmp_path / "vision.yaml"
+    save_vision_config(cfg, cfg_file)
+
+    in_dir = tmp_path / "photos"
+    in_dir.mkdir()
+    base_frame = _make_synthetic_frame(water_bgr=(150, 140, 120))
+    shifted_frame = _make_synthetic_frame(water_bgr=(40, 120, 200))
+
+    stamps = [
+        ("20261127-100000", base_frame, ".jpg"),
+        ("20261127-101000", base_frame, ".png"),
+        ("20261127-102000", base_frame, ".jpg"),
+        ("20261127-103000", base_frame, ".png"),
+        ("20261127-104000", shifted_frame, ".jpg"),
+    ]
+    for stamp, img, ext_name in reversed(stamps):  # пишем в обратном порядке — должна сортировать по имени
+        cv2.imwrite(str(in_dir / f"cam_{stamp}{ext_name}"), img)
+
+    out_jsonl = tmp_path / "photo_out.jsonl"
+    rc = vision_main(
+        [
+            "run",
+            "--mode",
+            "photo",
+            "--input-dir",
+            str(in_dir),
+            "--config",
+            str(cfg_file),
+            "--out",
+            str(out_jsonl),
+        ]
+    )
+    assert rc == 0
+    rows = [CameraFeatures.model_validate_json(line) for line in out_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(rows) == 5
+    assert all(r.capture == "photo_scheduled" for r in rows)
+    expected_ts = [datetime.strptime(s, "%Y%m%d-%H%M%S").timestamp() for s, _, _ in stamps]
+    assert [r.recv_ts for r in rows] == pytest.approx(expected_ts)
+    assert rows[-1].dE > 5.0

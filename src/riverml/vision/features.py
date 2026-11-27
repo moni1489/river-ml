@@ -1,12 +1,13 @@
 """Извлечение признаков воды (Lab, ΔE76, мутность, пена, текстура) и вывод в MQTT / JSONL."""
 from __future__ import annotations
 
+import json
 import math
 import time
 import zlib
 from collections import deque
 from pathlib import Path
-from typing import Mapping
+from typing import Literal, Mapping
 
 import cv2
 import numpy as np
@@ -100,6 +101,8 @@ class FeatureExtractor:
         baseline_lab: tuple[float, float, float] | None = None,
         baseline_contrast: float | None = None,
         smooth_frames: int = 3,
+        baseline_rolling: bool = False,
+        baseline_cache_path: Path | str | None = None,
     ) -> None:
         missing = [name for name in ROI_NAMES if name not in rois]
         if missing:
@@ -114,6 +117,8 @@ class FeatureExtractor:
         self.node = node
         self.baseline_frames = int(baseline_frames)
         self.smooth_frames = int(smooth_frames)
+        self.baseline_rolling = bool(baseline_rolling)
+        self.baseline_cache_path = Path(baseline_cache_path) if baseline_cache_path is not None else None
         self.baseline_lab: tuple[float, float, float] | None = (
             tuple(float(v) for v in baseline_lab) if baseline_lab is not None else None  # type: ignore[assignment]
         )
@@ -126,11 +131,67 @@ class FeatureExtractor:
         self._turb_hist: deque[float] = deque(maxlen=self.smooth_frames)
         self._foam_hist: deque[float] = deque(maxlen=self.smooth_frames)
 
+        if self.baseline_rolling and self.baseline_cache_path is not None and self.baseline_cache_path.exists():
+            self._load_baseline_cache()
+
+    def _load_baseline_cache(self) -> None:
+        if self.baseline_cache_path is None or not self.baseline_cache_path.exists():
+            return
+        try:
+            payload = json.loads(self.baseline_cache_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(payload, dict):
+            return
+        for item in payload.get("lab_hist") or []:
+            if isinstance(item, (list, tuple)) and len(item) == 3:
+                self._lab_hist.append((float(item[0]), float(item[1]), float(item[2])))
+        for c in payload.get("contrast_hist") or []:
+            self._contrast_hist.append(float(c))
+
+    def _save_baseline_cache(self) -> None:
+        if self.baseline_cache_path is None or not self._lab_hist or not self._contrast_hist:
+            return
+        arr = np.asarray(self._lab_hist, dtype=np.float64)
+        med = np.median(arr, axis=0)
+        base_c = float(np.median(np.asarray(self._contrast_hist, dtype=np.float64)))
+        payload = {
+            "node": self.node,
+            "baseline_photos": self.baseline_frames,
+            "baseline_lab": [float(med[0]), float(med[1]), float(med[2])],
+            "baseline_contrast": base_c,
+            "lab_hist": [[float(x) for x in row] for row in self._lab_hist],
+            "contrast_hist": [float(x) for x in self._contrast_hist],
+        }
+        self.baseline_cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self.baseline_cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def _resolve_baseline(
         self,
         lab: tuple[float, float, float],
         contrast: float,
+        *,
+        update_baseline: bool = True,
     ) -> tuple[tuple[float, float, float], float]:
+        if self.baseline_rolling:
+            if self._lab_hist:
+                arr = np.asarray(self._lab_hist, dtype=np.float64)
+                med = np.median(arr, axis=0)
+                base_lab = (float(med[0]), float(med[1]), float(med[2]))
+            else:
+                base_lab = lab
+
+            if self._contrast_hist:
+                base_c = float(np.median(np.asarray(self._contrast_hist, dtype=np.float64)))
+            else:
+                base_c = contrast
+
+            if update_baseline:
+                self._lab_hist.append(lab)
+                self._contrast_hist.append(contrast)
+                self._save_baseline_cache()
+            return base_lab, base_c
+
         if self.baseline_lab is None:
             self._lab_hist.append(lab)
             arr = np.asarray(self._lab_hist, dtype=np.float64)
@@ -156,6 +217,7 @@ class FeatureExtractor:
         frame: np.ndarray,
         recv_ts: float | None = None,
         frame_path: str | None = None,
+        capture: Literal["video", "photo_scheduled", "photo_burst"] | None = None,
     ) -> CameraFeatures:
         """Извлекает и валидирует признаки CameraFeatures из BGR-кадра."""
         ts = float(time.time() if recv_ts is None else recv_ts)
@@ -169,7 +231,13 @@ class FeatureExtractor:
         b_mean = float(np.mean(b_arr))
 
         contrast = michelson_contrast(checker)
-        base_lab, base_c = self._resolve_baseline((L_mean, a_mean, b_mean), contrast)
+        # В rolling photo-режиме базу обновляют только плановые снимки (photo_scheduled)
+        update_base = (capture != "photo_burst") if self.baseline_rolling else True
+        base_lab, base_c = self._resolve_baseline(
+            (L_mean, a_mean, b_mean),
+            contrast,
+            update_baseline=update_base,
+        )
 
         de_raw = delta_e76((L_mean, a_mean, b_mean), base_lab)
         if base_c > 1e-6:
@@ -218,6 +286,7 @@ class FeatureExtractor:
             contrast=contrast,
             contrast_base=base_c,
             frame_hash=frame_hash,
+            capture=capture,
             frame=frame_path,
         )
 

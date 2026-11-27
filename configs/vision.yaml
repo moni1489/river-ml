@@ -1,6 +1,12 @@
 cam: 1
 node: post-1
+mode: video
 interval_s: 2.0
+photo_interval_s: 600.0
+burst_on_suspect: 3
+burst_gap_s: 2.0
+baseline_photos: 6
+photo_baseline_path: data/cache/photo_baseline.json
 frame_save_interval_s: 30.0
 frames_dir: data/frames
 baseline_frames: 15

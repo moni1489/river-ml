@@ -423,3 +423,38 @@ def test_camera_turbid_threshold_008_and_label_from_schedule(tmp_path: Path):
     assert [r["cls"] for r in labels] == ["normal", "turbid", "turbid", "turbid"]
     assert [r["conc"] for r in labels] == [None, "conc1", "conc2", "conc3"]
     assert (out_dir / "camera.jsonl").exists() and (out_dir / "labels.jsonl").exists()
+
+
+def test_service_photo_mode_camera_timeout_2x_photo_interval():
+    pipe = NodePipeline(
+        "post-1",
+        load_mad_params(ROOT / "configs" / "detector.yaml"),
+        AlarmConfig.from_yaml(ROOT / "configs" / "alarm.yaml"),
+        RuleClassifier.from_yaml(ROOT / "configs" / "rules.yaml"),
+        cam_stale_s=1200.0,
+        photo_cam_stale_s=1200.0,
+    )
+    t0 = 1_700_000_000.0
+    pipe.ingest_camera(
+        CameraFeatures(
+            node="post-1",
+            recv_ts=t0,
+            L=55.0,
+            a=0.0,
+            b=0.0,
+            dE=0.3,
+            turbidity=0.02,
+            foam_frac=0.0,
+            texture=1.0,
+            capture="photo_scheduled",
+        )
+    )
+    # Через 500 с (> 30 с, но < 2 * 600 с) камера НЕ считается пропавшей
+    sample_500, fresh_cam_500, _ = pipe._detector_sample(t0 + 500.0)
+    assert fresh_cam_500 is not None
+    assert sample_500["turb"] == pytest.approx(0.02)
+
+    # Через 1201 с (> 2 * 600 с) кадр устаревает
+    sample_1201, fresh_cam_1201, _ = pipe._detector_sample(t0 + 1201.0)
+    assert fresh_cam_1201 is None
+    assert "turb" not in sample_1201

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -72,6 +73,10 @@ class CameraFeatures(_Strict):
     contrast: float | None = Field(default=None, description="текущий контраст Майкельсона шахматки C")
     contrast_base: float | None = Field(default=None, description="базовый контраст шахматки C_base")
     frame_hash: str | None = Field(default=None, description="CRC32 уменьшенного кадра для отладки повторов")
+    capture: Literal["video", "photo_scheduled", "photo_burst"] | None = Field(
+        default=None,
+        description="режим съёмки кадра: video, photo_scheduled или photo_burst",
+    )
     frame: str | None = None
 
 
