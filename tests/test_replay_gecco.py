@@ -217,3 +217,14 @@ def test_replay_gecco_mqtt_integration_with_threaded_broker_and_service(tmp_path
         # Первая тревога должна появиться только после 30-мин фона (~6 с при speed=300)
         assert alerts[0].ts >= t_start + 5.5
         assert any(s in alerts[0].signals for s in ("ph", "ec"))
+
+
+def test_safe_print_handles_cp1251_without_unicode_error():
+    import io
+
+    raw = io.BytesIO()
+    cp1251_stream = io.TextIOWrapper(raw, encoding="cp1251")
+    replay_gecco._safe_print("реальное событие GECCO 2018 #39, ΔpH +0.172, ΔEC -35.9", stream=cp1251_stream)
+    cp1251_stream.flush()
+    out = raw.getvalue().decode("cp1251")
+    assert "GECCO 2018 #39" in out

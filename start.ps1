@@ -10,6 +10,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:PYTHONIOENCODING = "utf-8"
+$env:PYTHONUTF8 = "1"
 $RML  = "$HOME\river-ml"
 $AGYS = if (Test-Path "$HOME\Documents\Agys") { "$HOME\Documents\Agys" } else { "$HOME\agys" }
 
@@ -100,7 +102,13 @@ try {
     $replayArgs = @("-u", "scripts/replay_gecco.py", "--host", "localhost", "--speed", "20")
     if ($ReplayEvent -ge 0) { $replayArgs += @("--event-index", "$ReplayEvent") }
     Start-Bg "replay_gecco" $RML $RmlPy $replayArgs | Out-Null
-    Write-Host "[OK] 5 replay  (scripts/replay_gecco.py --speed 20)" -ForegroundColor Green
+    Start-Sleep -Seconds 2
+    $banner = Get-Content (Join-Path $LogDir "replay_gecco.out.log") -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($banner) {
+      Write-Host "[OK] 5 replay  ($banner)" -ForegroundColor Green
+    } else {
+      Write-Host "[OK] 5 replay  (scripts/replay_gecco.py --speed 20)" -ForegroundColor Green
+    }
   } elseif ($Fake) {
     Start-Bg "fake_post" $RML $RmlPy @("-u", "-m", "riverml.infra.fake_post", "--host", "localhost", "--event", $Fake, "--at", "60") | Out-Null
     Write-Host "[OK] 5 fake    (--event $Fake --at 60)" -ForegroundColor Green

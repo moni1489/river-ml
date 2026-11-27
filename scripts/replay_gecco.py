@@ -330,6 +330,16 @@ def format_event_banner(event_info: GeccoEventInfo) -> str:
     )
 
 
+def _safe_print(text: str, *, stream: Any = None) -> None:
+    target = sys.stdout if stream is None else stream
+    try:
+        print(text, file=target, flush=True)
+    except UnicodeEncodeError:
+        enc = getattr(target, "encoding", None) or "ascii"
+        safe = text.encode(enc, errors="replace").decode(enc, errors="replace")
+        print(safe, file=target, flush=True)
+
+
 def run_replay(
     *,
     dataset: str = "gecco2019",
@@ -359,8 +369,8 @@ def run_replay(
         max_minutes=max_minutes,
     )
     if notice:
-        print(notice, file=sys.stderr, flush=True)
-    print(format_event_banner(info), flush=True)
+        _safe_print(notice, stream=sys.stderr)
+    _safe_print(format_event_banner(info), stream=sys.stdout)
 
     messages = build_telemetry_stream(
         window_df,
@@ -466,4 +476,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     raise SystemExit(main())
