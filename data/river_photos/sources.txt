@@ -1,0 +1,35 @@
+# Источники и лицензии реальных фотографий рек (пары «до / после»)
+
+## Пара 1 — «цвет» (река Анимас, Колорадо, США; сброс шахты Gold King, август 2015)
+
+### animas_before.jpg
+- Описание: Чистая река Анимас в горном ущелье между Сильвертоном и Дуранго (нормальное состояние)
+- URL страницы: https://commons.wikimedia.org/wiki/File:Animas_River,_Colorado_(48402148776).jpg
+- Автор: Mike McBey
+- Лицензия: CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)
+
+### animas_after.jpg
+- Описание: Река Анимас между Сильвертоном и Дуранго в течение 24 часов после аварийного сброса с шахты Gold King (6 августа 2015)
+- URL страницы: https://commons.wikimedia.org/wiki/File:Animas_River_spill_2015-08-06.JPG
+- Автор: Riverhugger
+- Лицензия: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)
+
+Примечание по ракурсу пары animas: обе фотографии сняты в одном и том же горном ущелье реки Анимас на участке Сильвертон — Дуранго, однако с разных точек и разной ориентации кадра (горизонтальный vs вертикальный).
+
+---
+
+## Пара 2 — «муть» (река Северн у Английского моста, Шрусбери, Великобритания)
+
+### turbid_before.jpg
+- Описание: Река Северн у Английского моста (English Bridge) в Шрусбери в спокойном нормальном состоянии
+- URL страницы: https://commons.wikimedia.org/wiki/File:English_Bridge_over_River_Severn,_Shrewsbury_-_geograph.org.uk_-_4492515.jpg
+- Автор: David Smith (Geograph Britain and Ireland)
+- Лицензия: CC BY-SA 2.0 (https://creativecommons.org/licenses/by-sa/2.0)
+
+### turbid_after.jpg
+- Описание: Паводок (мутная паводковая вода) у того же Английского моста на реке Северн в Шрусбери
+- URL страницы: https://commons.wikimedia.org/wiki/File:High_water_at_the_English_Bridge,_Shrewsbury_(geograph_7682828).jpg
+- Автор: Dave Croker (Geograph Britain and Ireland)
+- Лицензия: CC BY-SA 2.0 (https://creativecommons.org/licenses/by-sa/2.0)
+
+Примечание по ракурсу пары turbid: один и тот же объект — Английский мост через реку Северн в Шрусбери (`turbid_before` снято чуть ниже по течению с общим планом арок, `turbid_after` — крупнее прямо на центральный устой и арки того же моста).

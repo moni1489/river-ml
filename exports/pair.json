@@ -1,0 +1,120 @@
+{
+  "sources_file": "data/river_photos/sources.txt",
+  "classifier_note": "классификатор обучен на данных поста; на фото датчики отсутствуют, поэтому используется только камерная часть",
+  "pairs": {
+    "animas": {
+      "before_path": "data/river_photos/animas_before.jpg",
+      "after_path": "data/river_photos/animas_after.jpg",
+      "white_balance": true,
+      "before": {
+        "roi": [
+          200,
+          700,
+          400,
+          95
+        ],
+        "L": 64.80004127966976,
+        "a": -0.6980526315789474,
+        "b": -0.09173684210526316,
+        "chroma": 0.7040547739016756,
+        "texture": 58.50957317550148,
+        "foam_frac": 0.01568421052631579
+      },
+      "after": {
+        "roi": [
+          640,
+          1080,
+          320,
+          340
+        ],
+        "L": 70.89584414648212,
+        "a": 0.6603492647058824,
+        "b": 31.102757352941175,
+        "chroma": 31.109766571083973,
+        "texture": 62.58758685039711,
+        "foam_frac": 0.01119485294117647
+      },
+      "dE": 31.813527569064924,
+      "delta_L": 6.095802866812363,
+      "delta_chroma": 30.4057117971823,
+      "delta_texture": 4.0780136748956295,
+      "texture_drop_rel": -0.06969822976940007,
+      "chroma_drop_rel": -43.18657144909665,
+      "turbid_score": 0.0,
+      "turbid_indicator": false,
+      "changed": true,
+      "event_type": "color",
+      "de_threshold": 6.0,
+      "turbid_threshold": 0.08,
+      "classifier_model": "catboost-1",
+      "classifier_pred": "color",
+      "classifier_proba": {
+        "normal": 0.019239495425081635,
+        "acid": 0.0024438319704552618,
+        "alkali": 0.002128739370133234,
+        "salt": 0.0031978004292227175,
+        "turbid": 0.009236474986965032,
+        "color": 0.9554807923263319,
+        "foam": 0.0057565503860365795,
+        "warm": 0.002516315105773696
+      }
+    },
+    "turbid": {
+      "before_path": "data/river_photos/turbid_before.jpg",
+      "after_path": "data/river_photos/turbid_after.jpg",
+      "white_balance": true,
+      "before": {
+        "roi": [
+          280,
+          550,
+          340,
+          320
+        ],
+        "L": 39.673857410611305,
+        "a": -0.4350735294117647,
+        "b": -3.404926470588235,
+        "chroma": 3.432610267144708,
+        "texture": 18.394445171942365,
+        "foam_frac": 0.0
+      },
+      "after": {
+        "roi": [
+          134,
+          634,
+          1146,
+          286
+        ],
+        "L": 53.65007062882024,
+        "a": -1.2898955320421288,
+        "b": 8.082686510696982,
+        "chroma": 8.184964979386608,
+        "texture": 26.92126433387925,
+        "foam_frac": 0.0
+      },
+      "dE": 18.11161253408464,
+      "delta_L": 13.976213218208933,
+      "delta_chroma": 4.7523547122419,
+      "delta_texture": 8.526819161936885,
+      "texture_drop_rel": -0.4635540285250416,
+      "chroma_drop_rel": -1.3844725565640672,
+      "turbid_score": 0.0,
+      "turbid_indicator": false,
+      "changed": true,
+      "event_type": "color",
+      "de_threshold": 6.0,
+      "turbid_threshold": 0.08,
+      "classifier_model": "catboost-1",
+      "classifier_pred": "color",
+      "classifier_proba": {
+        "normal": 0.022221578816437076,
+        "acid": 0.0016210941739344966,
+        "alkali": 0.0015449000223611553,
+        "salt": 0.0020236290122622232,
+        "turbid": 0.007389328048206471,
+        "color": 0.9615673513179077,
+        "foam": 0.001960007358319996,
+        "warm": 0.0016721112505709173
+      }
+    }
+  }
+}
