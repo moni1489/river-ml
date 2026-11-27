@@ -13,7 +13,7 @@ from riverml.alarm.levels import AlarmConfig
 from riverml.infra.broker import ThreadedBroker, build_broker_config, get_local_ips
 from riverml.infra.fake_post import FakePostGenerator, run_fake_post
 from riverml.infra.serial_bridge import list_serial_ports, main as serial_main, parse_telemetry_line
-from riverml.infra.watch import format_event_line
+from riverml.infra.watch import build_parser as watch_build_parser, format_event_line
 from riverml.models.rules import RuleClassifier
 from riverml.schemas import CameraFeatures, EdgeState, Event, EventType, Level, Telemetry
 from riverml.service import RiverService, load_mad_params
@@ -98,9 +98,12 @@ def test_broker_fake_post_acid_and_service_emits_event(tmp_path: Path):
             ev = Event.model_validate_json(msg.payload)
             received_events.append(ev)
             line = format_event_line(msg.topic, msg.payload)
+            assert "p=" in line
             assert "acid" in line or ev.event_type is EventType.NORMAL
             if ev.event_type is EventType.ACID:
                 got_acid.set()
+
+        assert watch_build_parser().parse_args([]).topic == "water/+/event"
 
         watcher.on_connect = on_watch_connect
         watcher.on_message = on_watch_msg

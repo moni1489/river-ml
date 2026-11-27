@@ -23,8 +23,19 @@ def format_event_line(topic: str, payload: bytes | str) -> str:
         if isinstance(ts_val, (int, float))
         else "?"
     )
+    ev_type = obj.get("event_type")
+    proba = obj.get("proba")
+    prob_val: float | None = None
+    if isinstance(proba, dict) and proba:
+        if isinstance(ev_type, str) and isinstance(proba.get(ev_type), (int, float)):
+            prob_val = float(proba[ev_type])
+        else:
+            nums = [float(v) for v in proba.values() if isinstance(v, (int, float))]
+            if nums:
+                prob_val = max(nums)
+    prob_str = f"{prob_val:.2f}" if prob_val is not None else "-"
     return (
-        f"[{ts_str} UTC] {topic} | level={obj.get('level')} | type={obj.get('event_type')} "
+        f"[{ts_str} UTC] {topic} | level={obj.get('level')} | type={ev_type} | p={prob_str} "
         f"| signals={obj.get('signals')} | dur={obj.get('duration_s')}s"
     )
 
@@ -33,7 +44,7 @@ def watch_events(
     *,
     host: str = "localhost",
     port: int = 1883,
-    topic: str = "water/post-1/event",
+    topic: str = "water/+/event",
     count: int | None = None,
     raw: bool = False,
 ) -> int:
@@ -89,7 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m riverml.infra.watch", description="Просмотр событий в MQTT")
     ap.add_argument("--host", default="localhost", help="MQTT-брокер (по умолчанию localhost)")
     ap.add_argument("--port", type=int, default=1883, help="Порт MQTT-брокера (по умолчанию 1883)")
-    ap.add_argument("--topic", default="water/post-1/event", help="Топик событий (по умолчанию water/post-1/event)")
+    ap.add_argument("--topic", default="water/+/event", help="Топик событий (по умолчанию water/+/event)")
     ap.add_argument("--count", type=int, default=None, help="Выйти после получения N событий")
     ap.add_argument("--raw", action="store_true", help="Печатать сырой JSON")
     return ap
