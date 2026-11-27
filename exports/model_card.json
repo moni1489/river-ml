@@ -1,0 +1,487 @@
+{
+  "created_at": "2026-11-27T16:27:52.575107+00:00",
+  "best_model": "catboost",
+  "model_version": "catboost-1",
+  "model_path": "exports/models/classifier.pkl",
+  "classes": [
+    "normal",
+    "acid",
+    "alkali",
+    "salt",
+    "turbid",
+    "color",
+    "foam",
+    "warm"
+  ],
+  "features": [
+    "delta_ph",
+    "delta_ec25",
+    "delta_t_water",
+    "delta_dE",
+    "delta_turbidity",
+    "delta_foam_frac",
+    "slope_ph",
+    "slope_ec25",
+    "slope_t_water",
+    "slope_dE",
+    "slope_turbidity",
+    "slope_foam_frac",
+    "max_abs_delta_ph",
+    "max_abs_delta_ec25",
+    "max_abs_delta_t_water",
+    "max_abs_delta_dE",
+    "max_abs_delta_turbidity",
+    "max_abs_delta_foam_frac",
+    "baseline_ph",
+    "baseline_ec25",
+    "baseline_t_water",
+    "baseline_dE",
+    "baseline_turbidity",
+    "baseline_foam_frac",
+    "current_dE",
+    "current_foam_frac",
+    "current_turbidity",
+    "rel_delta_ec25",
+    "rel_max_abs_delta_ec25",
+    "rel_slope_ec25"
+  ],
+  "dataset": {
+    "sessions_dir": "data/sessions_synth",
+    "n_sessions": 28,
+    "n_windows": 1344,
+    "n_dropped_boundary": 1008,
+    "n_skipped_warmup": 336,
+    "step_s": 5.0,
+    "window_s": 60.0,
+    "cv": "GroupKFold(n_splits=4)",
+    "class_counts": {
+      "normal": 336,
+      "acid": 144,
+      "alkali": 144,
+      "salt": 144,
+      "turbid": 144,
+      "color": 144,
+      "foam": 144,
+      "warm": 144
+    },
+    "conc_counts": {
+      "low": 336,
+      "medium": 336,
+      "high": 336
+    }
+  },
+  "metrics": {
+    "rules": {
+      "macro_f1": 0.949345,
+      "low_conc_f1": 0.848339,
+      "low_conc_accuracy": 0.761905,
+      "per_class_f1": {
+        "normal": 0.893617,
+        "acid": 0.996516,
+        "alkali": 0.904943,
+        "salt": 0.960289,
+        "turbid": 0.996516,
+        "color": 0.937269,
+        "foam": 0.996516,
+        "warm": 0.909091
+      },
+      "low_conc_per_class_f1": {
+        "acid": 0.989474,
+        "alkali": 0.647887,
+        "salt": 0.870588,
+        "turbid": 0.989474,
+        "color": 0.78481,
+        "foam": 0.989474,
+        "warm": 0.666667
+      },
+      "confusion_matrix": [
+        [
+          336,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          143,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          0,
+          119,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          11,
+          0,
+          0,
+          133,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          143,
+          0,
+          0,
+          0
+        ],
+        [
+          17,
+          0,
+          0,
+          0,
+          0,
+          127,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          143,
+          0
+        ],
+        [
+          24,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          120
+        ]
+      ]
+    },
+    "lgbm": {
+      "macro_f1": 0.998129,
+      "low_conc_f1": 0.995392,
+      "low_conc_accuracy": 0.991071,
+      "per_class_f1": {
+        "normal": 0.995556,
+        "acid": 1.0,
+        "alkali": 1.0,
+        "salt": 1.0,
+        "turbid": 1.0,
+        "color": 0.989474,
+        "foam": 1.0,
+        "warm": 1.0
+      },
+      "low_conc_per_class_f1": {
+        "acid": 1.0,
+        "alkali": 1.0,
+        "salt": 1.0,
+        "turbid": 1.0,
+        "color": 0.967742,
+        "foam": 1.0,
+        "warm": 1.0
+      },
+      "confusion_matrix": [
+        [
+          336,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          144,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          144,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          144,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          144,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          0,
+          0,
+          141,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          144,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          144
+        ]
+      ]
+    },
+    "catboost": {
+      "macro_f1": 1.0,
+      "low_conc_f1": 1.0,
+      "low_conc_accuracy": 1.0,
+      "per_class_f1": {
+        "normal": 1.0,
+        "acid": 1.0,
+        "alkali": 1.0,
+        "salt": 1.0,
+        "turbid": 1.0,
+        "color": 1.0,
+        "foam": 1.0,
+        "warm": 1.0
+      },
+      "low_conc_per_class_f1": {
+        "acid": 1.0,
+        "alkali": 1.0,
+        "salt": 1.0,
+        "turbid": 1.0,
+        "color": 1.0,
+        "foam": 1.0,
+        "warm": 1.0
+      },
+      "confusion_matrix": [
+        [
+          336,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          144,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          144,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          144,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          144,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          144,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          144,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          144
+        ]
+      ]
+    }
+  },
+  "confusion_matrix": {
+    "labels": [
+      "normal",
+      "acid",
+      "alkali",
+      "salt",
+      "turbid",
+      "color",
+      "foam",
+      "warm"
+    ],
+    "matrix": [
+      [
+        336,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        144,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        144,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        144,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        144,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        144,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        144,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        144
+      ]
+    ]
+  }
+}

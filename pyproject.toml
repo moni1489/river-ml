@@ -13,6 +13,7 @@ dependencies = [
     "matplotlib>=3.8",
     "scikit-learn>=1.4",
     "lightgbm>=4.3",
+    "catboost>=1.2.10",
 ]
 
 [project.optional-dependencies]
