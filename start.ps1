@@ -2,6 +2,8 @@
 param(
   [switch]$NoCamera,          # без камеры
   [string]$Fake = "",         # эмулятор поста: acid | alkali | salt | warm (пусто = не запускать)
+  [switch]$Replay,            # повтор реального инцидента GECCO вместо -Fake
+  [int]$ReplayEvent = -1,     # индекс события GECCO для -Replay (-1 = автовыбор)
   [int]$Cam = 1,
   [switch]$NoBrowser,         # не открывать браузер автоматически
   [switch]$SeparateWindows    # открыть каждый компонент в отдельном окне PowerShell
@@ -21,7 +23,13 @@ if ($SeparateWindows) {
   RunWin "2 backend" "$AGYS\backend" "`$env:RIVERML_DIR='$RML'; `$env:CAMERA_URL='http://localhost:8090/stream'; uv run --no-sync uvicorn server:app --port 8000"
   RunWin "3 ml" $RML "uv run --no-sync python -m riverml.service --host localhost"
   if (-not $NoCamera) { RunWin "4 camera" $RML "uv run --no-sync python -m riverml.vision run --cam $Cam --host localhost --preview-port 8090" }
-  if ($Fake) { RunWin "5 fake post" $RML "uv run --no-sync python -m riverml.infra.fake_post --host localhost --event $Fake --at 60" }
+  if ($Replay) {
+    $replayArgs = "--host localhost --speed 20"
+    if ($ReplayEvent -ge 0) { $replayArgs += " --event-index $ReplayEvent" }
+    RunWin "5 gecco replay" $RML "uv run --no-sync python scripts/replay_gecco.py $replayArgs"
+  } elseif ($Fake) {
+    RunWin "5 fake post" $RML "uv run --no-sync python -m riverml.infra.fake_post --host localhost --event $Fake --at 60"
+  }
   if (-not $NoBrowser) { Start-Sleep 5; Start-Process "http://localhost:8000" }
   exit 0
 }
@@ -88,7 +96,12 @@ try {
     Write-Host "[OK] 4 camera  (http://localhost:8090/stream)" -ForegroundColor Green
   }
 
-  if ($Fake) {
+  if ($Replay) {
+    $replayArgs = @("-u", "scripts/replay_gecco.py", "--host", "localhost", "--speed", "20")
+    if ($ReplayEvent -ge 0) { $replayArgs += @("--event-index", "$ReplayEvent") }
+    Start-Bg "replay_gecco" $RML $RmlPy $replayArgs | Out-Null
+    Write-Host "[OK] 5 replay  (scripts/replay_gecco.py --speed 20)" -ForegroundColor Green
+  } elseif ($Fake) {
     Start-Bg "fake_post" $RML $RmlPy @("-u", "-m", "riverml.infra.fake_post", "--host", "localhost", "--event", $Fake, "--at", "60") | Out-Null
     Write-Host "[OK] 5 fake    (--event $Fake --at 60)" -ForegroundColor Green
   }
