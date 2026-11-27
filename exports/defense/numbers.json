@@ -1,0 +1,426 @@
+{
+  "sampling": {
+    "source": "exports/sampling_sim.json",
+    "params": {
+      "spill_process": "Poisson process",
+      "lambda_per_month": 2.0,
+      "month_days": 30.416666666666668,
+      "year_days": 365.0,
+      "expected_spills_per_year": 24.0,
+      "duration_distribution": "LogNormal(mu=ln(median_hours), sigma)",
+      "median_duration_hours": 2.0,
+      "sigma": 0.8,
+      "expected_duration_hours": 2.7542555286719144,
+      "sampling_model": "Instantaneous grab sample every T days with random phase ~ Uniform(0, T)",
+      "n_runs": 100000,
+      "total_simulated_spills": 2399345,
+      "seed": 42,
+      "post_delay_s": 60.0,
+      "post_delay_note": "Задержка поста (60.0 с) взята из replay-теста сервиса как ориентир; позже будет заменена измеренной в полевых условиях."
+    },
+    "continuous_post": {
+      "post_delay_s": 60.0,
+      "post_delay_hours": 0.016666666666666666,
+      "p_detect_analytic": 0.9999999989138195,
+      "p_detect_mc": 1.0,
+      "expected_missed_per_year_analytic": 2.6068331493434016e-08,
+      "expected_missed_per_year_mc": 0.0
+    },
+    "periods": [
+      {
+        "period_days": 7.0,
+        "p_analytic": 0.016394378146856632,
+        "p_mc": 0.016442404072778197,
+        "expected_missed_per_year_mc": 23.59894
+      },
+      {
+        "period_days": 10.0,
+        "p_analytic": 0.011476064702799642,
+        "p_mc": 0.011493553448962112,
+        "expected_missed_per_year_mc": 23.71768
+      },
+      {
+        "period_days": 30.0,
+        "p_analytic": 0.0038253549009332143,
+        "p_mc": 0.003909817054237719,
+        "expected_missed_per_year_mc": 23.89964
+      }
+    ]
+  },
+  "detector": {
+    "sources": [
+      "exports/detector_params.json",
+      "exports/all_channels/detector_params.json",
+      "exports/evaluate_summary.csv"
+    ],
+    "main_mode_gecco2018": {
+      "window": 30,
+      "k": 6.0,
+      "consec": 5,
+      "min_channels": 2,
+      "max_freeze": 60,
+      "eps": {
+        "ph": 0.009999999999999787,
+        "ec": 1.0,
+        "t_water": 0.09999999999999964,
+        "turb": 0.0009999999999999974
+      },
+      "tuned_on": "gecco2018",
+      "false_alarms_per_hour": 0.029833284586136294,
+      "median_latency_samples": 0.0,
+      "event_recall": 0.6274509803921569
+    },
+    "all_channels_gecco2018": {
+      "window": 30,
+      "k": 8.0,
+      "consec": 5,
+      "min_channels": 2,
+      "max_freeze": 120,
+      "eps": {
+        "ph": 0.009999999999999787,
+        "ec": 1.0,
+        "t_water": 0.09999999999999964,
+        "turb": 0.0009999999999999974,
+        "Cl": 0.009999999999999981,
+        "Redox": 1.0,
+        "Cl_2": 0.000999999999999987,
+        "Fm": 23.7216,
+        "Fm_2": 4.4478
+      },
+      "tuned_on": "gecco2018",
+      "false_alarms_per_hour": 0.07546066101199181,
+      "median_latency_samples": 4.0,
+      "event_recall": 0.9607843137254902
+    },
+    "evaluate_by_dataset": [
+      {
+        "mode": "main",
+        "dataset": "gecco2017",
+        "n_samples": 122334,
+        "channels": "ph,ec,t_water,turb",
+        "k": 6.0,
+        "consec": 5,
+        "max_freeze": 60,
+        "n_events": 70,
+        "detected": 32,
+        "recall": 0.45714285714285713,
+        "precision": 0.6346153846153846,
+        "false_alarms": 19,
+        "false_alarms_per_hour": 0.009564239810728728,
+        "median_latency_samples": 2.0,
+        "p90_latency_samples": 9.800000000000004,
+        "eps_json": "{\"ph\": 0.014825999999999683, \"ec\": 1.0, \"t_water\": 0.09999999999999964, \"turb\": 0.002223899999999999}"
+      },
+      {
+        "mode": "main",
+        "dataset": "gecco2018",
+        "n_samples": 139506,
+        "channels": "ph,ec,t_water,turb",
+        "k": 6.0,
+        "consec": 5,
+        "max_freeze": 60,
+        "n_events": 51,
+        "detected": 32,
+        "recall": 0.6274509803921569,
+        "precision": 0.37037037037037035,
+        "false_alarms": 68,
+        "false_alarms_per_hour": 0.029833284586136294,
+        "median_latency_samples": 0.0,
+        "p90_latency_samples": 8.0,
+        "eps_json": "{\"ph\": 0.009999999999999787, \"ec\": 1.0, \"t_water\": 0.09999999999999964, \"turb\": 0.0009999999999999974}"
+      },
+      {
+        "mode": "main",
+        "dataset": "gecco2019",
+        "n_samples": 218880,
+        "channels": "ph,ec,t_water,turb",
+        "k": 6.0,
+        "consec": 5,
+        "max_freeze": 60,
+        "n_events": 37,
+        "detected": 32,
+        "recall": 0.8648648648648649,
+        "precision": 0.3645833333333333,
+        "false_alarms": 61,
+        "false_alarms_per_hour": 0.01682642576374043,
+        "median_latency_samples": 4.0,
+        "p90_latency_samples": 7.900000000000002,
+        "eps_json": "{\"ph\": 0.002727983999999436, \"ec\": 1.756881000000111e-05, \"t_water\": 0.009999999999999787, \"turb\": 0.0004603473000000077}"
+      },
+      {
+        "mode": "main",
+        "dataset": "hydroshare:LR_WaterLab_AA:2023",
+        "n_samples": 35040,
+        "channels": "ph,ec,t_water,turb",
+        "k": 6.0,
+        "consec": 5,
+        "max_freeze": 60,
+        "n_events": 52,
+        "detected": 7,
+        "recall": 0.1346153846153846,
+        "precision": 0.6153846153846154,
+        "false_alarms": 30,
+        "false_alarms_per_hour": 0.009515502339227658,
+        "median_latency_samples": 9.0,
+        "p90_latency_samples": 429.20000000000005,
+        "eps_json": "{\"ph\": 0.022238999999998208, \"ec\": 1.037819999999983, \"t_water\": 0.3632369999999995, \"turb\": 0.15567300000000012}"
+      },
+      {
+        "mode": "main",
+        "dataset": "hydroshare:LR_TG_BA:2022",
+        "n_samples": 35040,
+        "channels": "ph,ec,t_water,turb",
+        "k": 6.0,
+        "consec": 5,
+        "max_freeze": 60,
+        "n_events": 6,
+        "detected": 2,
+        "recall": 0.3333333333333333,
+        "precision": 0.6274509803921569,
+        "false_alarms": 19,
+        "false_alarms_per_hour": 0.006209150326797385,
+        "median_latency_samples": 216.5,
+        "p90_latency_samples": 376.1,
+        "eps_json": "{\"ph\": 0.029652000000000685, \"ec\": 4.2254100000000125, \"t_water\": 0.34099799999999963, \"turb\": 0.30393300000000006}"
+      },
+      {
+        "mode": "all_channels",
+        "dataset": "gecco2017",
+        "n_samples": 122334,
+        "channels": "t_water,Cl,ph,Redox,ec,turb,Cl_2,Fm,Fm_2",
+        "k": 8.0,
+        "consec": 5,
+        "max_freeze": 120,
+        "n_events": 70,
+        "detected": 67,
+        "recall": 0.9571428571428572,
+        "precision": 0.40384615384615385,
+        "false_alarms": 93,
+        "false_alarms_per_hour": 0.04681443696830378,
+        "median_latency_samples": 4.0,
+        "p90_latency_samples": 8.0,
+        "eps_json": "{\"t_water\": 0.09999999999999964, \"Cl\": 0.009999999999999981, \"ph\": 0.014825999999999683, \"Redox\": 1.0, \"ec\": 1.0, \"turb\": 0.002223899999999999, \"Cl_2\": 0.0014826000000000012, \"Fm\": 25.9455, \"Fm_2\": 4.4478}"
+      },
+      {
+        "mode": "all_channels",
+        "dataset": "gecco2018",
+        "n_samples": 139506,
+        "channels": "t_water,Cl,ph,Redox,ec,turb,Cl_2,Fm,Fm_2",
+        "k": 8.0,
+        "consec": 5,
+        "max_freeze": 120,
+        "n_events": 51,
+        "detected": 49,
+        "recall": 0.9607843137254902,
+        "precision": 0.22171945701357465,
+        "false_alarms": 172,
+        "false_alarms_per_hour": 0.07546066101199181,
+        "median_latency_samples": 4.0,
+        "p90_latency_samples": 4.800000000000011,
+        "eps_json": "{\"t_water\": 0.09999999999999964, \"Cl\": 0.009999999999999981, \"ph\": 0.009999999999999787, \"Redox\": 1.0, \"ec\": 1.0, \"turb\": 0.0009999999999999974, \"Cl_2\": 0.000999999999999987, \"Fm\": 23.7216, \"Fm_2\": 4.4478}"
+      },
+      {
+        "mode": "all_channels",
+        "dataset": "gecco2019",
+        "n_samples": 218880,
+        "channels": "t_water,ph,ec,turb,SAC,PFM",
+        "k": 8.0,
+        "consec": 5,
+        "max_freeze": 120,
+        "n_events": 37,
+        "detected": 36,
+        "recall": 0.972972972972973,
+        "precision": 0.56,
+        "false_alarms": 33,
+        "false_alarms_per_hour": 0.009102820495138267,
+        "median_latency_samples": 4.0,
+        "p90_latency_samples": 7.5,
+        "eps_json": "{\"t_water\": 0.009999999999999787, \"ph\": 0.002727983999999436, \"ec\": 1.756881000000111e-05, \"turb\": 0.0004603473000000077, \"SAC\": 0.0046776030000000276, \"PFM\": 0.4922232000000011}"
+      }
+    ]
+  },
+  "diurnal_baseline": {
+    "sources": [
+      "exports/baseline_metrics.csv",
+      "exports/baseline_mae.csv",
+      "scripts/bench_baseline.py (train 2020-2021 -> test 2022-2024)"
+    ],
+    "totals": {
+      "raw_fa": 232,
+      "seasonal_fa": 180,
+      "lgbm_fa": 131,
+      "raw_fa_morning": 166,
+      "lgbm_fa_morning": 51,
+      "lgbm_total_reduction_pct": 43.53448275862068,
+      "lgbm_morning_reduction_pct": 69.27710843373494
+    },
+    "mae": [
+      {
+        "dataset": "LR_WaterLab_AA:2023",
+        "seasonal_mae_ph": 0.016988549908703677,
+        "lgbm_mae_ph": 0.005870734542071892,
+        "seasonal_mae_t_water": 0.35985749201156414,
+        "lgbm_mae_t_water": 0.044203249106714804
+      },
+      {
+        "dataset": "LR_MainStreet_BA:2024",
+        "seasonal_mae_ph": 0.014132878321451714,
+        "lgbm_mae_ph": 0.007304045961971968,
+        "seasonal_mae_t_water": 0.4297564606286455,
+        "lgbm_mae_t_water": 0.03766042842145602
+      },
+      {
+        "dataset": "LR_TG_BA:2022",
+        "seasonal_mae_ph": 0.027721430311890883,
+        "lgbm_mae_ph": 0.016708784391475332,
+        "seasonal_mae_t_water": 0.5922379589018842,
+        "lgbm_mae_t_water": 0.06504724476814429
+      },
+      {
+        "dataset": "BSF_CONF_BA:2024",
+        "seasonal_mae_ph": 0.01439181867437243,
+        "lgbm_mae_ph": 0.005072688488845004,
+        "seasonal_mae_t_water": 0.42589539687556444,
+        "lgbm_mae_t_water": 0.04260984083914324
+      }
+    ]
+  },
+  "classifier": {
+    "source": "exports/model_card.json",
+    "best_model": "catboost",
+    "model_version": "catboost-1",
+    "dataset": {
+      "sessions_dir": "data/sessions_synth",
+      "n_sessions": 28,
+      "n_windows": 1344,
+      "n_dropped_boundary": 1008,
+      "n_skipped_warmup": 336,
+      "step_s": 5.0,
+      "window_s": 60.0,
+      "cv": "GroupKFold(n_splits=4)",
+      "class_counts": {
+        "normal": 336,
+        "acid": 144,
+        "alkali": 144,
+        "salt": 144,
+        "turbid": 144,
+        "color": 144,
+        "foam": 144,
+        "warm": 144
+      },
+      "conc_counts": {
+        "low": 336,
+        "medium": 336,
+        "high": 336
+      }
+    },
+    "macro_f1": {
+      "rules": 0.949345,
+      "lgbm": 0.998129,
+      "catboost": 1.0
+    },
+    "low_conc_f1": {
+      "rules": 0.848339,
+      "lgbm": 0.995392,
+      "catboost": 1.0
+    }
+  },
+  "camera_real": {
+    "sources": [
+      "data/tea.jsonl",
+      "data/soil.jsonl (t<=242s)",
+      "data/turbid.jsonl",
+      "configs/rules.yaml",
+      "configs/vision.yaml"
+    ],
+    "thresholds": {
+      "color_de_min": 6.0,
+      "turbid_delta_turbidity_min": 0.08
+    },
+    "doses_auto_s": {
+      "tea": [
+        134.11,
+        192.12
+      ],
+      "soil_first_242s": [
+        64.02,
+        128.05,
+        186.07
+      ],
+      "turbid": [
+        66.05,
+        124.05,
+        186.1
+      ]
+    },
+    "max_values": {
+      "tea": {
+        "dE": 15.61492193036631,
+        "turbidity": 0.04505050505050501
+      },
+      "soil": {
+        "dE": 21.123545698413793,
+        "turbidity": 0.03614691614691612
+      },
+      "turbid": {
+        "dE": 7.240018690779046,
+        "turbidity": 0.5871327254305978,
+        "turbidity_raw": 0.6055345117845118
+      }
+    }
+  },
+  "sources_ranking": {
+    "source": "exports/sources.json",
+    "params": {
+      "decay_length_km": 10.0,
+      "flow_speed_kmh": 3.6,
+      "n_sources": 7
+    },
+    "top3_acid": [
+      {
+        "id": "src-tail-1",
+        "type": "tailings",
+        "score": 0.45036046812170405,
+        "name": "Хвостохранилище «Южное»",
+        "river_km": 6.2
+      },
+      {
+        "id": "src-mine-1",
+        "type": "mine",
+        "score": 0.26836989387136906,
+        "name": "Шахтный водоотлив «Восточная»",
+        "river_km": 8.5
+      },
+      {
+        "id": "src-tail-2",
+        "type": "tailings",
+        "score": 0.1383861965602522,
+        "name": "Отвал обогатительной фабрики",
+        "river_km": 18.0
+      }
+    ],
+    "top3_foam": [
+      {
+        "id": "src-wwtp-1",
+        "type": "wwtp",
+        "score": 0.5398132642870825,
+        "name": "Очистные сооружения №1",
+        "river_km": 2.5
+      },
+      {
+        "id": "src-ind-1",
+        "type": "industrial",
+        "score": 0.30022984428717,
+        "name": "Химпром-Север (ТЭЦ / гальваника)",
+        "river_km": 4.8
+      },
+      {
+        "id": "src-ind-2",
+        "type": "industrial",
+        "score": 0.11381204150169075,
+        "name": "Красильно-текстильный цех",
+        "river_km": 14.5
+      }
+    ]
+  }
+}
