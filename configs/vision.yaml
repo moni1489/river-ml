@@ -4,6 +4,7 @@ interval_s: 2.0
 frame_save_interval_s: 30.0
 frames_dir: data/frames
 baseline_frames: 15
+smooth_frames: 3
 resolution:
 - 1280
 - 720
@@ -24,6 +25,3 @@ rois:
   - 200
   - 360
   - 320
-resolution:
-- 1280
-- 720

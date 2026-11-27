@@ -76,37 +76,48 @@ def _make_synthetic_frame(
 
 def test_color_shift_produces_high_delta_e():
     base_frame = _make_synthetic_frame(water_bgr=(150, 140, 120))
-    ext = FeatureExtractor(rois=ROIS, baseline_frames=15)
+    ext = FeatureExtractor(rois=ROIS, baseline_frames=15, smooth_frames=3)
 
     for i in range(15):
         f = ext.extract(base_frame, recv_ts=1000.0 + i)
         assert isinstance(f, CameraFeatures)
         assert f.dE == pytest.approx(0.0, abs=1e-6)
+        assert f.dE_raw == pytest.approx(0.0, abs=1e-6)
         assert 0.0 <= f.L <= 100.0
         assert -128.0 <= f.a <= 127.0
         assert -128.0 <= f.b <= 127.0
 
-    # Цветной сдвиг (вода порыжела/позеленела)
+    # Цветной сдвиг (вода порыжела/позеленела): одиночный кадр подавляется медианой из 3,
+    # сырое значение dE_raw сразу > 5, а со 2-го кадра сглаженный dE > 5
     shifted = _make_synthetic_frame(water_bgr=(40, 120, 200))
-    f_shift = ext.extract(shifted, recv_ts=1020.0)
+    f_spike = ext.extract(shifted, recv_ts=1020.0)
+    assert f_spike.dE_raw is not None and f_spike.dE_raw > 5.0
+    assert f_spike.dE == pytest.approx(0.0, abs=1e-6)
+
+    f_shift = ext.extract(shifted, recv_ts=1022.0)
     assert f_shift.dE > 5.0
 
 
 def test_checkerboard_blur_increases_turbidity():
     clear_frame = _make_synthetic_frame(checker_low=20, checker_high=230, checker_tile=6)
-    ext = FeatureExtractor(rois=ROIS, baseline_frames=3)
+    ext = FeatureExtractor(rois=ROIS, baseline_frames=3, smooth_frames=3)
     for i in range(3):
         f_clear = ext.extract(clear_frame, recv_ts=float(i))
         assert f_clear.turbidity == pytest.approx(0.0, abs=1e-6)
+        assert f_clear.turbidity_raw == pytest.approx(0.0, abs=1e-6)
 
-    # Сильное размытие шахматки (имитация взвеси/мутности)
+    # Сильное размытие шахматки (имитация взвеси/мутности): 1 кадр сглаживается, >= 2 проходят
     turbid_frame = _make_synthetic_frame(
         checker_low=20,
         checker_high=230,
         checker_tile=6,
         checker_blur_ksize=25,
     )
-    f_turbid = ext.extract(turbid_frame, recv_ts=10.0)
+    f_spike = ext.extract(turbid_frame, recv_ts=10.0)
+    assert f_spike.turbidity_raw is not None and f_spike.turbidity_raw > 0.3
+    assert f_spike.turbidity == pytest.approx(0.0, abs=1e-6)
+
+    f_turbid = ext.extract(turbid_frame, recv_ts=12.0)
     assert 0.3 < f_turbid.turbidity <= 1.0
 
 
@@ -170,6 +181,7 @@ def test_camera_features_schema_jsonl_and_config(tmp_path):
     assert set(cfg.rois) == {"water", "gray", "checker"}
     assert cfg.node == "post-1"
     assert cfg.resolution == (1280, 720)
+    assert cfg.smooth_frames == 3
 
     # Сохранение/загрузка копии конфига (ключ resolution: [w, h])
     copy_cfg = tmp_path / "vision.yaml"

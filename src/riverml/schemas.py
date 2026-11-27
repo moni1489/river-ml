@@ -66,6 +66,9 @@ class CameraFeatures(_Strict):
     turbidity: float = Field(description="падение контраста шахматки относительно базы, 0..1")
     foam_frac: float = Field(ge=0, le=1)
     texture: float
+    dE_raw: float | None = Field(default=None, description="сырой ΔE76 до медианного сглаживания")
+    turbidity_raw: float | None = Field(default=None, description="сырая мутность до медианного сглаживания")
+    foam_frac_raw: float | None = Field(default=None, ge=0, le=1, description="сырая доля пены до сглаживания")
     frame: str | None = None
 
 

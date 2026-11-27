@@ -297,3 +297,62 @@ def test_ml_model_low_confidence_maps_to_unknown():
 
     assert emitted
     assert any(ev.level is not Level.GREEN and max(ev.proba.values()) < 0.5 and ev.event_type is EventType.UNKNOWN for ev in emitted)
+
+
+def test_camera_color_spike_vs_step_consec_threshold(tmp_path: Path):
+    # 1. Одиночный выброс dE=6.0 (и даже одиночный выброс dE=9.0 на 1 тик) не даёт сигнала camera_color
+    pipe = NodePipeline(
+        "cam-post",
+        load_mad_params(ROOT / "configs" / "detector.yaml"),
+        AlarmConfig.from_yaml(ROOT / "configs" / "alarm.yaml"),
+        RuleClassifier.from_yaml(ROOT / "configs" / "rules.yaml"),
+        camera_only=True,
+    )
+    t0 = 1_700_000_000.0
+    events_spike: list[Event] = []
+    for dt in range(0, 120, 5):
+        ts = t0 + dt
+        de_val = 6.0 if dt == 40 else (9.0 if dt == 75 else 0.5)
+        pipe.ingest_camera(
+            CameraFeatures(
+                node="cam-post",
+                recv_ts=ts,
+                L=55.0,
+                a=-1.0,
+                b=0.8,
+                dE=de_val,
+                turbidity=0.0,
+                foam_frac=0.0,
+                texture=1.0,
+            )
+        )
+        ev = pipe.step(ts, context=Context())
+        if ev is not None:
+            events_spike.append(ev)
+        assert pipe._cam_consec["camera_color"] < 3
+    assert events_spike == []
+    assert pipe.alarm.level is Level.GREEN
+
+    # 2. Ступенька до dE=9.0 (>= 3 тика подряд) даёт сигнал camera_color и EventType.COLOR
+    events_step: list[Event] = []
+    for dt in range(120, 160, 5):
+        ts = t0 + dt
+        pipe.ingest_camera(
+            CameraFeatures(
+                node="cam-post",
+                recv_ts=ts,
+                L=50.0,
+                a=-0.5,
+                b=2.0,
+                dE=9.0,
+                turbidity=0.0,
+                foam_frac=0.0,
+                texture=1.0,
+            )
+        )
+        ev = pipe.step(ts, context=Context())
+        if ev is not None:
+            events_step.append(ev)
+
+    assert events_step
+    assert any(ev.level is Level.YELLOW and ev.event_type is EventType.COLOR and "camera_color" in ev.signals for ev in events_step)

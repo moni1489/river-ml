@@ -13,13 +13,16 @@ salt:
 
 turbid:
   delta_turbidity_min: 0.15 # Δturbidity > 0.15
+  consec: 3                 # тиков подряд для сигнала camera_turbid
 
 color:
-  de_min: 8.0               # dE > 8
+  de_min: 6.0               # dE (сглаженный) > 6
   delta_turbidity_max: 0.1  # Δturbidity < 0.1
+  consec: 3                 # тиков подряд для сигнала camera_color
 
 foam:
   foam_frac_min: 0.02       # foam_frac > 0.02
+  consec: 3                 # тиков подряд для сигнала camera_foam
 
 warm:
   delta_t_water_min: 2.0    # ΔT > +2 °C

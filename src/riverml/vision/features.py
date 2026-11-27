@@ -82,7 +82,7 @@ def delta_e76(
 
 
 class FeatureExtractor:
-    """Вычисление признаков CameraFeatures по кадру с накоплением базовой медианы."""
+    """Вычисление признаков CameraFeatures по кадру с накоплением базовой медианы и сглаживанием."""
 
     def __init__(
         self,
@@ -91,15 +91,19 @@ class FeatureExtractor:
         baseline_frames: int = 15,
         baseline_lab: tuple[float, float, float] | None = None,
         baseline_contrast: float | None = None,
+        smooth_frames: int = 3,
     ) -> None:
         missing = [name for name in ROI_NAMES if name not in rois]
         if missing:
             raise ValueError(f"Отсутствуют обязательные ROI: {missing}")
         if baseline_frames < 1:
             raise ValueError("baseline_frames должен быть >= 1")
+        if smooth_frames < 1:
+            raise ValueError("smooth_frames должен быть >= 1")
         self.rois: dict[str, RoiBox] = {k: tuple(int(v) for v in rois[k]) for k in ROI_NAMES}  # type: ignore[assignment]
         self.node = node
         self.baseline_frames = int(baseline_frames)
+        self.smooth_frames = int(smooth_frames)
         self.baseline_lab: tuple[float, float, float] | None = (
             tuple(float(v) for v in baseline_lab) if baseline_lab is not None else None  # type: ignore[assignment]
         )
@@ -108,6 +112,9 @@ class FeatureExtractor:
         )
         self._lab_hist: deque[tuple[float, float, float]] = deque(maxlen=self.baseline_frames)
         self._contrast_hist: deque[float] = deque(maxlen=self.baseline_frames)
+        self._de_hist: deque[float] = deque(maxlen=self.smooth_frames)
+        self._turb_hist: deque[float] = deque(maxlen=self.smooth_frames)
+        self._foam_hist: deque[float] = deque(maxlen=self.smooth_frames)
 
     def _resolve_baseline(
         self,
@@ -154,16 +161,24 @@ class FeatureExtractor:
         contrast = michelson_contrast(checker)
         base_lab, base_c = self._resolve_baseline((L_mean, a_mean, b_mean), contrast)
 
-        de = delta_e76((L_mean, a_mean, b_mean), base_lab)
+        de_raw = delta_e76((L_mean, a_mean, b_mean), base_lab)
         if base_c > 1e-6:
-            turbidity = float(np.clip(1.0 - contrast / base_c, 0.0, 1.0))
+            turbidity_raw = float(np.clip(1.0 - contrast / base_c, 0.0, 1.0))
         else:
-            turbidity = 0.0
+            turbidity_raw = 0.0
 
         top_h = max(1, int(round(water.shape[0] * 0.2)))
         L_top = L_arr[:top_h, :]
         chroma_top = np.hypot(a_arr[:top_h, :], b_arr[:top_h, :])
-        foam_frac = float(np.mean((L_top > 90.0) & (chroma_top < 10.0)))
+        foam_frac_raw = float(np.mean((L_top > 90.0) & (chroma_top < 10.0)))
+
+        self._de_hist.append(de_raw)
+        self._turb_hist.append(turbidity_raw)
+        self._foam_hist.append(foam_frac_raw)
+
+        de = float(np.median(np.asarray(self._de_hist, dtype=np.float64)))
+        turbidity = float(np.median(np.asarray(self._turb_hist, dtype=np.float64)))
+        foam_frac = float(np.median(np.asarray(self._foam_hist, dtype=np.float64)))
 
         water_gray = cv2.cvtColor(water, cv2.COLOR_BGR2GRAY)
         lap = cv2.Laplacian(water_gray, cv2.CV_64F)
@@ -179,6 +194,9 @@ class FeatureExtractor:
             turbidity=turbidity,
             foam_frac=foam_frac,
             texture=texture,
+            dE_raw=de_raw,
+            turbidity_raw=turbidity_raw,
+            foam_frac_raw=foam_frac_raw,
             frame=frame_path,
         )
 
@@ -191,6 +209,7 @@ def compute_features(
     node: str = "post-1",
     recv_ts: float | None = None,
     frame_path: str | None = None,
+    smooth_frames: int = 1,
 ) -> CameraFeatures:
     """Разовый расчёт CameraFeatures для одного кадра и заданной базы."""
     ext = FeatureExtractor(
@@ -199,6 +218,7 @@ def compute_features(
         baseline_frames=1,
         baseline_lab=baseline_lab,
         baseline_contrast=baseline_contrast,
+        smooth_frames=smooth_frames,
     )
     return ext.extract(frame, recv_ts=recv_ts, frame_path=frame_path)
 

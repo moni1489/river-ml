@@ -41,6 +41,7 @@ class VisionConfig:
     frame_save_interval_s: float = 30.0
     frames_dir: str = "data/frames"
     baseline_frames: int = 15
+    smooth_frames: int = 3
     resolution: tuple[int, int] = DEFAULT_RESOLUTION
     fps: float | None = 30.0
     rois: dict[str, RoiBox] = field(default_factory=lambda: dict(DEFAULT_ROIS))
@@ -133,6 +134,10 @@ def load_vision_config(path: Path | str) -> VisionConfig:
     else:
         resolution = DEFAULT_RESOLUTION
 
+    smooth_frames = int(data.get("smooth_frames", 3))
+    if smooth_frames < 1:
+        raise ValueError(f"smooth_frames должен быть >= 1, получено: {smooth_frames}")
+
     return VisionConfig(
         cam=int(data.get("cam", 0)),
         node=str(data.get("node", "post-1")),
@@ -140,6 +145,7 @@ def load_vision_config(path: Path | str) -> VisionConfig:
         frame_save_interval_s=float(data.get("frame_save_interval_s", 30.0)),
         frames_dir=str(data.get("frames_dir", "data/frames")),
         baseline_frames=int(data.get("baseline_frames", 15)),
+        smooth_frames=smooth_frames,
         resolution=resolution,
         fps=float(data["fps"]) if data.get("fps") is not None else None,
         rois=rois,
@@ -158,6 +164,7 @@ def save_vision_config(cfg: VisionConfig, path: Path | str) -> Path:
         "frame_save_interval_s": float(cfg.frame_save_interval_s),
         "frames_dir": cfg.frames_dir,
         "baseline_frames": int(cfg.baseline_frames),
+        "smooth_frames": int(cfg.smooth_frames),
         "resolution": [res_w, res_h],
         "fps": float(cfg.fps) if cfg.fps is not None else None,
         "rois": {name: [int(v) for v in cfg.rois[name]] for name in ROI_NAMES},

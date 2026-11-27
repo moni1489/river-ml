@@ -144,6 +144,11 @@ class NodePipeline:
         self._daylight_state: bool | None = None
         self._slot_history: dict[int, dict[str, list[float]]] = {}
         self._channel_baseline_active: dict[str, bool] = {}
+        self._cam_consec: dict[str, int] = {
+            "camera_color": 0,
+            "camera_turbid": 0,
+            "camera_foam": 0,
+        }
 
     def ingest_telemetry(self, msg: Telemetry) -> float:
         if self.camera_only:
@@ -318,10 +323,6 @@ class NodePipeline:
 
         if self.camera_only:
             signals: list[str] = []
-            for flag in det_step.flags:
-                mapped = "camera_color" if flag == "dE" else ("camera_turbid" if flag == "turb" else flag)
-                if mapped not in signals:
-                    signals.append(mapped)
         else:
             signals = list(det_step.flags)
         severity = float(det_step.severity)
@@ -329,21 +330,28 @@ class NodePipeline:
         if fresh_cam is not None:
             rcfg = self.classifier.cfg
             turb_thresh = getattr(rcfg, "turbid_delta_min", rcfg.turbid_delta_turbidity_min)
-            if math.isfinite(fresh_cam.dE) and fresh_cam.dE > rcfg.color_de_min:
-                if "camera_color" not in signals:
-                    signals.append("camera_color")
-                severity = max(severity, fresh_cam.dE / rcfg.color_de_min)
-            if math.isfinite(fresh_cam.turbidity) and fresh_cam.turbidity > turb_thresh:
-                if "camera_turbid" not in signals:
-                    signals.append("camera_turbid")
-                severity = max(severity, fresh_cam.turbidity / turb_thresh)
-            if math.isfinite(fresh_cam.foam_frac) and fresh_cam.foam_frac > rcfg.foam_frac_min:
-                if "camera_foam" not in signals:
-                    signals.append("camera_foam")
-                severity = max(severity, fresh_cam.foam_frac / rcfg.foam_frac_min)
+            cam_checks = (
+                ("camera_color", fresh_cam.dE, rcfg.color_de_min, getattr(rcfg, "color_consec", 3)),
+                ("camera_turbid", fresh_cam.turbidity, turb_thresh, getattr(rcfg, "turbid_consec", 3)),
+                ("camera_foam", fresh_cam.foam_frac, rcfg.foam_frac_min, getattr(rcfg, "foam_consec", 3)),
+            )
+            for sig_name, val, thresh, req_consec in cam_checks:
+                if math.isfinite(val) and val > thresh:
+                    self._cam_consec[sig_name] += 1
+                    if self._cam_consec[sig_name] >= req_consec:
+                        if sig_name not in signals:
+                            signals.append(sig_name)
+                        severity = max(severity, val / thresh)
+                else:
+                    self._cam_consec[sig_name] = 0
+        else:
+            for sig_name in self._cam_consec:
+                self._cam_consec[sig_name] = 0
 
         win_state = det_step.state
-        if win_state is EdgeState.NORMAL and any(s.startswith("camera_") for s in signals):
+        if win_state is EdgeState.NORMAL and (
+            any(s.startswith("camera_") for s in signals) or any(c > 0 for c in self._cam_consec.values())
+        ):
             win_state = EdgeState.SUSPECT
         wf = self.window.compute(now, state=win_state)
 

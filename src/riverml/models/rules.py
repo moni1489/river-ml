@@ -20,9 +20,12 @@ class RuleConfig:
     salt_rel_ec25_min: float = 0.15
     salt_abs_delta_ph_max: float = 0.2
     turbid_delta_turbidity_min: float = 0.15
-    color_de_min: float = 8.0
+    turbid_consec: int = 3
+    color_de_min: float = 6.0
     color_delta_turbidity_max: float = 0.1
+    color_consec: int = 3
     foam_frac_min: float = 0.02
+    foam_consec: int = 3
     warm_delta_t_water_min: float = 2.0
 
     @classmethod
@@ -35,9 +38,12 @@ class RuleConfig:
             salt_rel_ec25_min=float(c["salt"]["rel_ec25_min"]),
             salt_abs_delta_ph_max=float(c["salt"]["abs_delta_ph_max"]),
             turbid_delta_turbidity_min=float(c["turbid"]["delta_turbidity_min"]),
+            turbid_consec=int(c["turbid"].get("consec", 3)),
             color_de_min=float(c["color"]["de_min"]),
             color_delta_turbidity_max=float(c["color"]["delta_turbidity_max"]),
+            color_consec=int(c["color"].get("consec", 3)),
             foam_frac_min=float(c["foam"]["foam_frac_min"]),
+            foam_consec=int(c["foam"].get("consec", 3)),
             warm_delta_t_water_min=float(c["warm"]["delta_t_water_min"]),
         )
 

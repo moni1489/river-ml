@@ -59,6 +59,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         rois=cfg.rois,
         node=node,
         baseline_frames=cfg.baseline_frames,
+        smooth_frames=cfg.smooth_frames,
     )
 
     cap = open_camera(cam, resolution=cfg.resolution, fps=cfg.fps)
