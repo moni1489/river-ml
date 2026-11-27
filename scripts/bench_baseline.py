@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import asdict, replace
 from pathlib import Path
 
+import joblib
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EXTERNAL = ROOT / "data" / "external"
 CONFIG = ROOT / "configs" / "detector.yaml"
 EXPORTS = ROOT / "exports"
+MODELS_DIR = EXPORTS / "models"
 
 TRAIN_DATASETS: tuple[str, ...] = (
     "BSF_CONF_BA:2020",
@@ -198,6 +200,11 @@ def main() -> None:
 
     seasonal = SeasonalBaseline(channels=TARGET_CHANNELS).fit(train_frames)
     lgbm = LGBMDiurnalBaseline(channels=TARGET_CHANNELS).fit(train_frames)
+
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    joblib.dump(lgbm, MODELS_DIR / "baseline_lgbm.pkl")
+    joblib.dump(seasonal, MODELS_DIR / "baseline_seasonal.pkl")
+    print(f"Модели сохранены в {MODELS_DIR}")
 
     metric_rows = []
     mae_rows = []

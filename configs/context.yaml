@@ -1,0 +1,17 @@
+# Конфигурация погодного и светового контекста (Open-Meteo + датчик освещённости).
+location:
+  lat: 49.95          # Усть-Каменогорск
+  lon: 82.61
+
+weather:
+  api_url: "https://api.open-meteo.com/v1/forecast"
+  cache_path: "data/cache/weather.json"
+  ttl_minutes: 30
+  timeout_s: 5.0
+  rain_window_hours: 24
+  snow_window_hours: 72
+  temp_threshold_c: 0.0
+
+daylight:
+  day_on_threshold: 1200    # light_raw >= day_on_threshold -> daylight=True
+  day_off_threshold: 800    # light_raw <= day_off_threshold -> daylight=False
