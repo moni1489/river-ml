@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from riverml.vision.capture import (
+    DEFAULT_RESOLUTION,
     DEFAULT_ROIS,
     CameraInfo,
     RoiBox,
@@ -26,6 +27,7 @@ from riverml.vision.features import (
 
 __all__ = [
     "CameraInfo",
+    "DEFAULT_RESOLUTION",
     "DEFAULT_ROIS",
     "FeatureExtractor",
     "MqttPublisher",

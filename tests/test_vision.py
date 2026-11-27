@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 from riverml.schemas import CameraFeatures
 from riverml.vision import (
@@ -12,8 +13,10 @@ from riverml.vision import (
     MqttPublisher,
     bgr_to_cielab,
     compute_features,
+    list_cameras,
     load_vision_config,
     normalize_by_gray_card,
+    open_camera,
     save_vision_config,
     write_features_jsonl,
 )
@@ -160,19 +163,33 @@ def test_cielab_units_scale():
 
 
 def test_camera_features_schema_jsonl_and_config(tmp_path):
-    # Дефолтный configs/vision.yaml валиден и загружается
+    # Дефолтный configs/vision.yaml валиден, содержит resolution == (1280, 720) и загружается
     default_cfg_path = Path("configs/vision.yaml")
     assert default_cfg_path.exists()
     cfg = load_vision_config(default_cfg_path)
     assert set(cfg.rois) == {"water", "gray", "checker"}
     assert cfg.node == "post-1"
+    assert cfg.resolution == (1280, 720)
 
-    # Сохранение/загрузка копии конфига
+    # Сохранение/загрузка копии конфига (ключ resolution: [w, h])
     copy_cfg = tmp_path / "vision.yaml"
     save_vision_config(cfg, copy_cfg)
+    raw_saved = yaml.safe_load(copy_cfg.read_text(encoding="utf-8"))
+    assert raw_saved["resolution"] == [1280, 720]
+    assert "width" not in raw_saved and "height" not in raw_saved
     reloaded = load_vision_config(copy_cfg)
     assert reloaded.rois == cfg.rois
     assert reloaded.baseline_frames == cfg.baseline_frames
+    assert reloaded.resolution == (1280, 720)
+
+    # Обратная совместимость со старым форматом width/height без resolution
+    legacy_cfg = tmp_path / "legacy_vision.yaml"
+    legacy_cfg.write_text(
+        yaml.safe_dump({"cam": 0, "node": "legacy", "width": 800, "height": 600}),
+        encoding="utf-8",
+    )
+    loaded_legacy = load_vision_config(legacy_cfg)
+    assert loaded_legacy.resolution == (800, 600)
 
     # Запись jsonl и валидация через CameraFeatures
     frame = _make_synthetic_frame()
@@ -243,3 +260,105 @@ def test_mqtt_publisher_version2_and_cli_run_smoke(tmp_path):
     assert len(rows) == 2
     assert rows[0].frame is not None and Path(rows[0].frame).exists()
     assert rows[1].frame is None
+
+
+def _make_fake_cap(
+    *,
+    opened: bool = True,
+    actual_width: int | None = None,
+    actual_height: int | None = None,
+    fps: float = 30.0,
+    backend: str = "DSHOW",
+    frame_shape: tuple[int, int] = (720, 1280),
+) -> MagicMock:
+    props: dict[int, float] = {
+        cv2.CAP_PROP_FRAME_WIDTH: 640.0,
+        cv2.CAP_PROP_FRAME_HEIGHT: 480.0,
+        cv2.CAP_PROP_FPS: fps,
+    }
+    events: list[str] = []
+
+    def _set(prop: int, val: float) -> bool:
+        events.append(f"set:{prop}={val}")
+        if prop == cv2.CAP_PROP_FRAME_WIDTH:
+            props[prop] = float(actual_width if actual_width is not None else val)
+        elif prop == cv2.CAP_PROP_FRAME_HEIGHT:
+            props[prop] = float(actual_height if actual_height is not None else val)
+        else:
+            props[prop] = float(val)
+        return True
+
+    def _get(prop: int) -> float:
+        events.append(f"get:{prop}")
+        return props.get(prop, 0.0)
+
+    def _read():
+        events.append("read")
+        h, w = frame_shape
+        return True, np.zeros((h, w, 3), dtype=np.uint8)
+
+    cap = MagicMock()
+    cap.isOpened.return_value = opened
+    cap.set.side_effect = _set
+    cap.get.side_effect = _get
+    cap.read.side_effect = _read
+    cap.getBackendName.return_value = backend
+    cap._events = events
+    return cap
+
+
+def test_open_camera_sets_1280x720_logs_actual_and_warns_on_mismatch(capsys):
+    cap_ok = _make_fake_cap(actual_width=1280, actual_height=720)
+    with patch("riverml.vision.capture.cv2.VideoCapture", return_value=cap_ok):
+        ret = open_camera(0)
+    assert ret is cap_ok
+    cap_ok.set.assert_any_call(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+    cap_ok.set.assert_any_call(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    err_ok = capsys.readouterr().err
+    assert "1280x720" in err_ok
+    assert "Предупреждение" not in err_ok
+
+    cap_mismatch = _make_fake_cap(actual_width=640, actual_height=480)
+    with patch("riverml.vision.capture.cv2.VideoCapture", return_value=cap_mismatch):
+        open_camera(1, resolution=(1280, 720))
+    cap_mismatch.set.assert_any_call(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+    cap_mismatch.set.assert_any_call(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    err_mismatch = capsys.readouterr().err
+    assert "640x480" in err_mismatch
+    assert "1280x720" in err_mismatch
+    assert "Предупреждение" in err_mismatch
+
+
+def test_list_cameras_and_cmd_list_set_resolution_before_read(tmp_path, capsys):
+    cap0 = _make_fake_cap(opened=True, actual_width=1280, actual_height=720, fps=30.0, backend="DSHOW")
+    cap_closed = _make_fake_cap(opened=False)
+
+    def _vc_factory(idx: int, api: int):
+        return cap0 if idx == 0 else cap_closed
+
+    with patch("riverml.vision.capture.cv2.VideoCapture", side_effect=_vc_factory):
+        cams = list_cameras(max_index=2)
+
+    assert len(cams) == 1
+    assert cams[0].index == 0
+    assert cams[0].width == 1280
+    assert cams[0].height == 720
+    # Проверяем, что set ширины/высоты выполнен до read()
+    read_idx = cap0._events.index("read")
+    set_w_idx = cap0._events.index(f"set:{cv2.CAP_PROP_FRAME_WIDTH}=1280")
+    set_h_idx = cap0._events.index(f"set:{cv2.CAP_PROP_FRAME_HEIGHT}=720")
+    assert set_w_idx < read_idx and set_h_idx < read_idx
+    cap0.release.assert_called_once()
+
+    # cmd_list с конфигом: выставляет resolution из конфига и печатает фактическое разрешение после set
+    cfg_file = tmp_path / "vision.yaml"
+    save_vision_config(load_vision_config("configs/vision.yaml"), cfg_file)
+    cap_cli = _make_fake_cap(opened=True, actual_width=1280, actual_height=720, fps=30.0, backend="DSHOW")
+
+    with patch("riverml.vision.capture.cv2.VideoCapture", side_effect=lambda i, api: cap_cli if i == 0 else cap_closed):
+        rc = vision_main(["list", "--max-index", "2", "--config", str(cfg_file)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "cam=0: 1280x720 @ 30.00 fps [DSHOW]" in out
+    cap_cli.set.assert_any_call(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+    cap_cli.set.assert_any_call(cv2.CAP_PROP_FRAME_HEIGHT, 720)

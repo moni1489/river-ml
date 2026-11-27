@@ -12,6 +12,7 @@ import yaml
 
 RoiBox = tuple[int, int, int, int]
 ROI_NAMES: tuple[str, ...] = ("water", "gray", "checker")
+DEFAULT_RESOLUTION: tuple[int, int] = (1280, 720)
 DEFAULT_ROIS: dict[str, RoiBox] = {
     "water": (160, 80, 320, 200),
     "gray": (20, 20, 80, 80),
@@ -40,8 +41,7 @@ class VisionConfig:
     frame_save_interval_s: float = 30.0
     frames_dir: str = "data/frames"
     baseline_frames: int = 15
-    width: int | None = 640
-    height: int | None = 480
+    resolution: tuple[int, int] = DEFAULT_RESOLUTION
     fps: float | None = 30.0
     rois: dict[str, RoiBox] = field(default_factory=lambda: dict(DEFAULT_ROIS))
 
@@ -89,6 +89,26 @@ def _parse_roi(raw: object, name: str) -> RoiBox:
     return (x, y, w, h)
 
 
+def _parse_resolution(raw: object) -> tuple[int, int]:
+    """Проверяет и преобразует разрешение в пару (width, height)."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        raise ValueError(f"resolution должен быть [width, height], получено: {raw!r}")
+    w, h = int(raw[0]), int(raw[1])
+    if w <= 0 or h <= 0:
+        raise ValueError(f"Некорректное разрешение: {(w, h)} (ожидается width>0 и height>0)")
+    return (w, h)
+
+
+def _set_camera_resolution(cap: cv2.VideoCapture, resolution: tuple[int, int]) -> tuple[int, int]:
+    """Выставляет разрешение камеры и сразу возвращает фактические (width, height)."""
+    req_w, req_h = _parse_resolution(resolution)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(req_w))
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(req_h))
+    actual_w = int(round(cap.get(cv2.CAP_PROP_FRAME_WIDTH)))
+    actual_h = int(round(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    return actual_w, actual_h
+
+
 def load_vision_config(path: Path | str) -> VisionConfig:
     """Загружает VisionConfig из YAML-файла."""
     p = Path(path)
@@ -104,6 +124,15 @@ def load_vision_config(path: Path | str) -> VisionConfig:
         else:
             rois[name] = DEFAULT_ROIS[name]
 
+    if data.get("resolution") is not None:
+        resolution = _parse_resolution(data["resolution"])
+    elif data.get("width") is not None or data.get("height") is not None:
+        w = int(data["width"]) if data.get("width") is not None else DEFAULT_RESOLUTION[0]
+        h = int(data["height"]) if data.get("height") is not None else DEFAULT_RESOLUTION[1]
+        resolution = _parse_resolution((w, h))
+    else:
+        resolution = DEFAULT_RESOLUTION
+
     return VisionConfig(
         cam=int(data.get("cam", 0)),
         node=str(data.get("node", "post-1")),
@@ -111,8 +140,7 @@ def load_vision_config(path: Path | str) -> VisionConfig:
         frame_save_interval_s=float(data.get("frame_save_interval_s", 30.0)),
         frames_dir=str(data.get("frames_dir", "data/frames")),
         baseline_frames=int(data.get("baseline_frames", 15)),
-        width=int(data["width"]) if data.get("width") is not None else None,
-        height=int(data["height"]) if data.get("height") is not None else None,
+        resolution=resolution,
         fps=float(data["fps"]) if data.get("fps") is not None else None,
         rois=rois,
     )
@@ -122,6 +150,7 @@ def save_vision_config(cfg: VisionConfig, path: Path | str) -> Path:
     """Сохраняет VisionConfig в YAML-файл."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    res_w, res_h = _parse_resolution(cfg.resolution)
     payload = {
         "cam": int(cfg.cam),
         "node": cfg.node,
@@ -129,8 +158,7 @@ def save_vision_config(cfg: VisionConfig, path: Path | str) -> Path:
         "frame_save_interval_s": float(cfg.frame_save_interval_s),
         "frames_dir": cfg.frames_dir,
         "baseline_frames": int(cfg.baseline_frames),
-        "width": int(cfg.width) if cfg.width is not None else None,
-        "height": int(cfg.height) if cfg.height is not None else None,
+        "resolution": [res_w, res_h],
         "fps": float(cfg.fps) if cfg.fps is not None else None,
         "rois": {name: [int(v) for v in cfg.rois[name]] for name in ROI_NAMES},
     }
@@ -138,9 +166,13 @@ def save_vision_config(cfg: VisionConfig, path: Path | str) -> Path:
     return p
 
 
-def list_cameras(max_index: int = 10) -> list[CameraInfo]:
-    """Перебирает индексы камер 0..max_index-1 и возвращает список доступных."""
+def list_cameras(
+    max_index: int = 10,
+    resolution: tuple[int, int] | None = DEFAULT_RESOLUTION,
+) -> list[CameraInfo]:
+    """Перебирает индексы камер 0..max_index-1, выставляет разрешение и возвращает список доступных."""
     api = _capture_backend()
+    req_res = _parse_resolution(resolution) if resolution is not None else None
     found: list[CameraInfo] = []
     with _quiet_opencv_logs():
         for idx in range(max_index):
@@ -149,8 +181,11 @@ def list_cameras(max_index: int = 10) -> list[CameraInfo]:
                 cap = cv2.VideoCapture(idx, api)
                 if not cap.isOpened():
                     continue
-                width = int(round(cap.get(cv2.CAP_PROP_FRAME_WIDTH)))
-                height = int(round(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+                if req_res is not None:
+                    width, height = _set_camera_resolution(cap, req_res)
+                else:
+                    width = int(round(cap.get(cv2.CAP_PROP_FRAME_WIDTH)))
+                    height = int(round(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
                 ok, frame = cap.read()
                 if (not ok or frame is None) and (width <= 0 or height <= 0):
                     continue
@@ -181,11 +216,11 @@ def list_cameras(max_index: int = 10) -> list[CameraInfo]:
 
 def open_camera(
     cam: int,
-    width: int | None = None,
-    height: int | None = None,
+    resolution: tuple[int, int] = DEFAULT_RESOLUTION,
     fps: float | None = None,
 ) -> cv2.VideoCapture:
-    """Открывает камеру по индексу (на Windows через CAP_DSHOW) и настраивает параметры."""
+    """Открывает камеру по индексу (на Windows через CAP_DSHOW), задаёт и проверяет разрешение."""
+    req_w, req_h = _parse_resolution(resolution)
     cap = cv2.VideoCapture(cam, _capture_backend())
     if not cap.isOpened():
         cap.release()
@@ -194,12 +229,16 @@ def open_camera(
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     except Exception:
         pass
-    if width is not None:
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(width))
-    if height is not None:
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(height))
+    actual_w, actual_h = _set_camera_resolution(cap, (req_w, req_h))
     if fps is not None:
         cap.set(cv2.CAP_PROP_FPS, float(fps))
+    print(f"Камера {cam}: фактическое разрешение {actual_w}x{actual_h}", file=sys.stderr)
+    if (actual_w, actual_h) != (req_w, req_h):
+        print(
+            f"Предупреждение: камера {cam} не поддержала запрошенное разрешение "
+            f"{req_w}x{req_h}, используется {actual_w}x{actual_h}",
+            file=sys.stderr,
+        )
     return cap
 
 
@@ -207,13 +246,16 @@ def calibrate(
     cam: int,
     config_path: Path | str = Path("configs/vision.yaml"),
     warmup_frames: int = 5,
+    resolution: tuple[int, int] | None = None,
 ) -> VisionConfig:
     """Захватывает кадр с камеры, даёт выделить 3 ROI мышью (water, gray, checker) и сохраняет конфиг."""
     cfg_path = Path(config_path)
     cfg = load_vision_config(cfg_path) if cfg_path.exists() else VisionConfig()
     cfg.cam = cam
+    if resolution is not None:
+        cfg.resolution = _parse_resolution(resolution)
 
-    cap = open_camera(cam, width=cfg.width, height=cfg.height, fps=cfg.fps)
+    cap = open_camera(cam, resolution=cfg.resolution, fps=cfg.fps)
     frame = None
     try:
         for _ in range(max(1, warmup_frames)):

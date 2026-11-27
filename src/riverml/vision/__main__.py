@@ -10,6 +10,7 @@ from pathlib import Path
 import cv2
 
 from riverml.vision.capture import (
+    DEFAULT_RESOLUTION,
     VisionConfig,
     calibrate,
     list_cameras,
@@ -20,7 +21,10 @@ from riverml.vision.features import FeatureExtractor, MqttPublisher
 
 
 def cmd_list(a: argparse.Namespace) -> int:
-    cams = list_cameras(max_index=a.max_index)
+    cfg_path_raw = getattr(a, "config", None)
+    cfg_path = Path(cfg_path_raw) if cfg_path_raw else Path("configs/vision.yaml")
+    resolution = load_vision_config(cfg_path).resolution if cfg_path.exists() else DEFAULT_RESOLUTION
+    cams = list_cameras(max_index=a.max_index, resolution=resolution)
     if not cams:
         print("Доступные камеры не найдены.", file=sys.stderr)
         return 0
@@ -57,7 +61,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         baseline_frames=cfg.baseline_frames,
     )
 
-    cap = open_camera(cam, width=cfg.width, height=cfg.height, fps=cfg.fps)
+    cap = open_camera(cam, resolution=cfg.resolution, fps=cfg.fps)
     out_file = None
     if a.out:
         out_path = Path(a.out)
@@ -130,6 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("list", help="Показать доступные камеры")
     p.add_argument("--max-index", type=int, default=10)
+    p.add_argument("--config", default="configs/vision.yaml")
     p.set_defaults(fn=cmd_list)
 
     p = sub.add_parser("calibrate", help="Выделить ROI (water, gray, checker) на кадре камеры")

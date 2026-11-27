@@ -1,21 +1,29 @@
-# Конфигурация модуля компьютерного зрения (riverml.vision).
-# Для калибровки ROI под вашу камеру выполните:
-#   uv run --no-sync python -m riverml.vision calibrate --cam 0
-
-cam: 0                      # индекс камеры (см. `python -m riverml.vision list`)
-node: "post-1"              # имя поста для MQTT-топика water/<node>/camera
-interval_s: 2.0             # период обработки кадров (сек)
-frame_save_interval_s: 30.0 # период сохранения кадров в frames_dir (сек)
-frames_dir: "data/frames"   # каталог для сохранённых кадров
-baseline_frames: 15         # число первых кадров для расчёта медианы базы (L, a, b, C_base)
-
-# Желаемые параметры захвата (применяются best-effort)
-width: 640
-height: 480
-fps: 30
-
-# Области интереса [x, y, w, h] в пикселях кадра (шаблон для 640x480)
+cam: 1
+node: post-1
+interval_s: 2.0
+frame_save_interval_s: 30.0
+frames_dir: data/frames
+baseline_frames: 15
+resolution:
+- 1280
+- 720
+fps: 30.0
 rois:
-  water: [160, 80, 320, 200]    # поверхность/толща воды
-  gray: [20, 20, 80, 80]        # эталонная серая карточка (нейтрально-серая, целевое значение 128)
-  checker: [160, 300, 320, 140] # шахматка под ёмкостью (оценка мутности)
+  water:
+  - 800
+  - 160
+  - 45
+  - 420
+  gray:
+  - 1100
+  - 380
+  - 150
+  - 280
+  checker:
+  - 360
+  - 200
+  - 360
+  - 320
+resolution:
+- 1280
+- 720
