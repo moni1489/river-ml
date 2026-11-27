@@ -178,7 +178,7 @@ def test_camera_features_schema_jsonl_and_config(tmp_path):
     default_cfg_path = Path("configs/vision.yaml")
     assert default_cfg_path.exists()
     cfg = load_vision_config(default_cfg_path)
-    assert set(cfg.rois) == {"water", "gray", "checker"}
+    assert set(cfg.rois) == {"water", "gray", "checker", "surface"}
     assert cfg.node == "post-1"
     assert cfg.resolution == (1280, 720)
     assert cfg.smooth_frames == 3
@@ -407,3 +407,30 @@ def test_raw_contrast_unclipped_turbidity_and_frame_hash(tmp_path):
     assert loaded["frame_hash"] == f_sharp.frame_hash
     parsed = CameraFeatures.model_validate(loaded)
     assert parsed.turbidity_raw == pytest.approx(f_sharp.turbidity_raw)
+
+
+def test_surface_roi_for_foam_and_union_in_config():
+    from riverml.vision import union_roi
+
+    cfg = load_vision_config("configs/vision.yaml")
+    assert "surface" in cfg.rois
+    assert cfg.rois["surface"] == union_roi(cfg.rois["water"], cfg.rois["checker"])
+
+    # Если задан ROI "surface", пена ищется по всему "surface", а не только в верхних 20% "water"
+    rois_with_surface = {
+        **ROIS,
+        "surface": union_roi(ROIS["water"], ROIS["checker"]),
+    }
+    frame = _make_synthetic_frame(water_bgr=(140, 120, 90), foam_top_rows=0)
+    # Ставим белое пятно пены в зазоре между water и checker (внутри surface, но вне water)
+    wx, wy, ww, wh = ROIS["water"]
+    cx, cy, cw, ch = ROIS["checker"]
+    gap_y1 = wy + wh
+    gap_y2 = cy
+    assert gap_y2 > gap_y1
+    frame[gap_y1:gap_y2, wx : wx + ww] = (255, 255, 255)
+
+    f_old = compute_features(frame, ROIS, baseline_lab=(50.0, 0.0, 0.0), baseline_contrast=0.8)
+    f_surf = compute_features(frame, rois_with_surface, baseline_lab=(50.0, 0.0, 0.0), baseline_contrast=0.8)
+    assert f_old.foam_frac == pytest.approx(0.0)
+    assert f_surf.foam_frac > 0.0

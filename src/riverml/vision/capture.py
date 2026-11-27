@@ -12,12 +12,23 @@ import yaml
 
 RoiBox = tuple[int, int, int, int]
 ROI_NAMES: tuple[str, ...] = ("water", "gray", "checker")
+OPTIONAL_ROI_NAMES: tuple[str, ...] = ("surface",)
+ALL_ROI_NAMES: tuple[str, ...] = (*ROI_NAMES, *OPTIONAL_ROI_NAMES)
 DEFAULT_RESOLUTION: tuple[int, int] = (1280, 720)
 DEFAULT_ROIS: dict[str, RoiBox] = {
     "water": (160, 80, 320, 200),
     "gray": (20, 20, 80, 80),
     "checker": (160, 300, 320, 140),
 }
+
+
+def union_roi(a: RoiBox, b: RoiBox) -> RoiBox:
+    """Возвращает минимальный охватывающий прямоугольник (bounding box) для двух ROI."""
+    x1 = min(int(a[0]), int(b[0]))
+    y1 = min(int(a[1]), int(b[1]))
+    x2 = max(int(a[0]) + int(a[2]), int(b[0]) + int(b[2]))
+    y2 = max(int(a[1]) + int(a[3]), int(b[1]) + int(b[3]))
+    return (x1, y1, x2 - x1, y2 - y1)
 
 
 @dataclass(frozen=True)
@@ -124,6 +135,9 @@ def load_vision_config(path: Path | str) -> VisionConfig:
             rois[name] = _parse_roi(raw_rois[name], name)
         else:
             rois[name] = DEFAULT_ROIS[name]
+    for name in OPTIONAL_ROI_NAMES:
+        if raw_rois.get(name) is not None:
+            rois[name] = _parse_roi(raw_rois[name], name)
 
     if data.get("resolution") is not None:
         resolution = _parse_resolution(data["resolution"])
@@ -167,7 +181,7 @@ def save_vision_config(cfg: VisionConfig, path: Path | str) -> Path:
         "smooth_frames": int(cfg.smooth_frames),
         "resolution": [res_w, res_h],
         "fps": float(cfg.fps) if cfg.fps is not None else None,
-        "rois": {name: [int(v) for v in cfg.rois[name]] for name in ROI_NAMES},
+        "rois": {name: [int(v) for v in cfg.rois[name]] for name in ALL_ROI_NAMES if name in cfg.rois},
     }
     p.write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return p
@@ -284,6 +298,7 @@ def calibrate(
             if w <= 0 or h <= 0:
                 raise RuntimeError(f"Калибровка отменена на области '{name}'")
             rois[name] = (int(x), int(y), int(w), int(h))
+        rois["surface"] = union_roi(rois["water"], rois["checker"])
     finally:
         cv2.destroyAllWindows()
 

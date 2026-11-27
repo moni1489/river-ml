@@ -109,6 +109,8 @@ class FeatureExtractor:
         if smooth_frames < 1:
             raise ValueError("smooth_frames должен быть >= 1")
         self.rois: dict[str, RoiBox] = {k: tuple(int(v) for v in rois[k]) for k in ROI_NAMES}  # type: ignore[assignment]
+        if rois.get("surface") is not None:
+            self.rois["surface"] = tuple(int(v) for v in rois["surface"])  # type: ignore[assignment]
         self.node = node
         self.baseline_frames = int(baseline_frames)
         self.smooth_frames = int(smooth_frames)
@@ -176,10 +178,16 @@ class FeatureExtractor:
             turbidity_raw = 0.0
         turbidity_clipped = float(np.clip(turbidity_raw, 0.0, 1.0))
 
-        top_h = max(1, int(round(water.shape[0] * 0.2)))
-        L_top = L_arr[:top_h, :]
-        chroma_top = np.hypot(a_arr[:top_h, :], b_arr[:top_h, :])
-        foam_frac_raw = float(np.mean((L_top > 90.0) & (chroma_top < 10.0)))
+        if "surface" in self.rois:
+            surface = crop_roi(norm, self.rois["surface"], "surface")
+            L_surf, a_surf, b_surf = bgr_to_cielab(surface)
+            chroma_surf = np.hypot(a_surf, b_surf)
+            foam_frac_raw = float(np.mean((L_surf > 90.0) & (chroma_surf < 10.0)))
+        else:
+            top_h = max(1, int(round(water.shape[0] * 0.2)))
+            L_top = L_arr[:top_h, :]
+            chroma_top = np.hypot(a_arr[:top_h, :], b_arr[:top_h, :])
+            foam_frac_raw = float(np.mean((L_top > 90.0) & (chroma_top < 10.0)))
 
         self._de_hist.append(de_raw)
         self._turb_hist.append(turbidity_clipped)

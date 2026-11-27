@@ -12,7 +12,7 @@ salt:
   abs_delta_ph_max: 0.2     # |ΔpH| < 0.2
 
 turbid:
-  delta_turbidity_min: 0.15 # Δturbidity > 0.15
+  delta_turbidity_min: 0.08 # Δturbidity > 0.08 (шум на чистой воде <= 0.03)
   consec: 3                 # тиков подряд для сигнала camera_turbid
 
 color:

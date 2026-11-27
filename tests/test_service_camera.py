@@ -356,3 +356,70 @@ def test_camera_color_spike_vs_step_consec_threshold(tmp_path: Path):
 
     assert events_step
     assert any(ev.level is Level.YELLOW and ev.event_type is EventType.COLOR and "camera_color" in ev.signals for ev in events_step)
+
+
+def test_camera_turbid_threshold_008_and_label_from_schedule(tmp_path: Path):
+    # 1. Порог turbid_delta_turbidity_min == 0.08: шум 0.03 молчит, 0.10 за >=3 тика срабатывает
+    rcfg = RuleClassifier.from_yaml(ROOT / "configs" / "rules.yaml").cfg
+    assert rcfg.turbid_delta_turbidity_min == pytest.approx(0.08)
+
+    pipe = NodePipeline(
+        "cam-turb",
+        load_mad_params(ROOT / "configs" / "detector.yaml"),
+        AlarmConfig.from_yaml(ROOT / "configs" / "alarm.yaml"),
+        RuleClassifier(rcfg),
+        camera_only=True,
+    )
+    t0 = 1_700_000_000.0
+    for dt in range(0, 60, 5):
+        ts = t0 + dt
+        pipe.ingest_camera(
+            CameraFeatures(
+                node="cam-turb", recv_ts=ts, L=55.0, a=0.0, b=0.0,
+                dE=0.5, turbidity=0.01, foam_frac=0.0, texture=1.0,
+            )
+        )
+        assert pipe.step(ts, context=Context()) is None
+
+    events_turb: list[Event] = []
+    for dt in range(60, 100, 5):
+        ts = t0 + dt
+        pipe.ingest_camera(
+            CameraFeatures(
+                node="cam-turb", recv_ts=ts, L=55.0, a=0.0, b=0.0,
+                dE=0.5, turbidity=0.11, foam_frac=0.0, texture=1.0,
+            )
+        )
+        ev = pipe.step(ts, context=Context())
+        if ev is not None:
+            events_turb.append(ev)
+
+    assert events_turb
+    assert any(ev.level is Level.YELLOW and ev.event_type is EventType.TURBID and "camera_turbid" in ev.signals for ev in events_turb)
+
+    # 2. scripts/label_from_schedule.py --auto на синтетической записи с шагом на t=66, 126, 184
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("label_from_schedule", ROOT / "scripts" / "label_from_schedule.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    raw_cam = tmp_path / "raw_turbid.jsonl"
+    rows = []
+    for dt in range(0, 242, 2):
+        tb = 0.01 if dt < 66 else (0.08 if dt < 126 else (0.32 if dt < 184 else 0.56))
+        rows.append(
+            CameraFeatures(
+                node="post-1", recv_ts=t0 + dt, L=55.0, a=0.0, b=0.0,
+                dE=0.5, turbidity=tb, turbidity_raw=tb, foam_frac=0.0, texture=1.0,
+            ).model_dump_json()
+        )
+    raw_cam.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    out_dir = tmp_path / "sess_turbid"
+    offsets, labels = mod.build_session(raw_cam, "turbid", [60.0, 120.0, 180.0], out_dir, auto=True)
+    assert offsets == pytest.approx([66.0, 126.0, 184.0], abs=2.0)
+    assert [r["cls"] for r in labels] == ["normal", "turbid", "turbid", "turbid"]
+    assert [r["conc"] for r in labels] == [None, "conc1", "conc2", "conc3"]
+    assert (out_dir / "camera.jsonl").exists() and (out_dir / "labels.jsonl").exists()

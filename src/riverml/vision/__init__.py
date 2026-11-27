@@ -12,6 +12,7 @@ from riverml.vision.capture import (
     load_vision_config,
     open_camera,
     save_vision_config,
+    union_roi,
 )
 from riverml.vision.features import (
     FeatureExtractor,
@@ -46,5 +47,6 @@ __all__ = [
     "normalize_by_gray_card",
     "open_camera",
     "save_vision_config",
+    "union_roi",
     "write_features_jsonl",
 ]

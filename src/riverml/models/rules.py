@@ -19,7 +19,7 @@ class RuleConfig:
     alkali_delta_ph_min: float = 0.3
     salt_rel_ec25_min: float = 0.15
     salt_abs_delta_ph_max: float = 0.2
-    turbid_delta_turbidity_min: float = 0.15
+    turbid_delta_turbidity_min: float = 0.08
     turbid_consec: int = 3
     color_de_min: float = 6.0
     color_delta_turbidity_max: float = 0.1
