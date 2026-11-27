@@ -1,0 +1,74 @@
+{
+  "assumptions": {
+    "spill_process": "Poisson process",
+    "lambda_per_month": 2.0,
+    "month_days": 30.416666666666668,
+    "year_days": 365.0,
+    "expected_spills_per_year": 24.0,
+    "duration_distribution": "LogNormal(mu=ln(median_hours), sigma)",
+    "median_duration_hours": 2.0,
+    "sigma": 0.8,
+    "expected_duration_hours": 2.7542555286719144,
+    "sampling_model": "Instantaneous grab sample every T days with random phase ~ Uniform(0, T)",
+    "n_runs": 100000,
+    "total_simulated_spills": 2399345,
+    "seed": 42,
+    "post_delay_s": 60.0,
+    "post_delay_note": "Задержка поста (60.0 с) взята из replay-теста сервиса как ориентир; позже будет заменена измеренной в полевых условиях."
+  },
+  "continuous_post": {
+    "post_delay_s": 60.0,
+    "post_delay_hours": 0.016666666666666666,
+    "p_detect_analytic": 0.9999999989138195,
+    "p_detect_mc": 1.0,
+    "expected_missed_per_year_analytic": 2.6068331493434016e-08,
+    "expected_missed_per_year_mc": 0.0
+  },
+  "periods": [
+    {
+      "period_days": 7.0,
+      "period_hours": 168.0,
+      "p_analytic": 0.016394378146856632,
+      "p_analytic_exact": 0.01639437575147668,
+      "p_median_ref": 0.011904761904761904,
+      "p_mc": 0.016442404072778197,
+      "mc_se": 8.209868616572736e-05,
+      "abs_diff": 4.8028321301518684e-05,
+      "missed_fraction_mc": 0.9835575959272218,
+      "expected_missed_per_year_analytic": 23.60653492447544,
+      "expected_missed_per_year_analytic_exact": 23.606534981964558,
+      "expected_missed_per_year_mc": 23.59894,
+      "missed_per_year_mc_std": 4.860906384245637
+    },
+    {
+      "period_days": 10.0,
+      "period_hours": 240.0,
+      "p_analytic": 0.011476064702799642,
+      "p_analytic_exact": 0.011476064545247588,
+      "p_median_ref": 0.008333333333333333,
+      "p_mc": 0.011493553448962112,
+      "mc_se": 6.881301128804973e-05,
+      "abs_diff": 1.748890371452462e-05,
+      "missed_fraction_mc": 0.9885064465510379,
+      "expected_missed_per_year_analytic": 23.72457444713281,
+      "expected_missed_per_year_analytic_exact": 23.724574450914055,
+      "expected_missed_per_year_mc": 23.71768,
+      "missed_per_year_mc_std": 4.8696607086736545
+    },
+    {
+      "period_days": 30.0,
+      "period_hours": 720.0,
+      "p_analytic": 0.0038253549009332143,
+      "p_analytic_exact": 0.003825354900922241,
+      "p_median_ref": 0.002777777777777778,
+      "p_mc": 0.003909817054237719,
+      "mc_se": 4.028850930708223e-05,
+      "abs_diff": 8.446215331547793e-05,
+      "missed_fraction_mc": 0.9960901829457622,
+      "expected_missed_per_year_analytic": 23.908191482377603,
+      "expected_missed_per_year_analytic_exact": 23.908191482377866,
+      "expected_missed_per_year_mc": 23.89964,
+      "missed_per_year_mc_std": 4.888389087460204
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+# Конфигурация потенциальных источников загрязнения и матрицы весов (riverml.sources.rank).
+# ВНИМАНИЕ: координаты (lat, lon) и характеристики объектов являются заглушкой до заполнения командой.
+
+decay_length_km: 10.0   # L — характерная длина затухания по реке, км
+flow_speed_kmh: 3.6     # v — скорость течения, км/ч (3.6 км/ч = 1.0 м/с)
+
+# Матрица соответствия «тип события -> тип источника» (веса в 0..1)
+weights:
+  acid:
+    tailings: 1.0
+    mine: 0.75
+    industrial: 0.20
+    wwtp: 0.0
+    agro: 0.0
+  alkali:
+    industrial: 0.90
+    wwtp: 0.60
+    tailings: 0.30
+    mine: 0.10
+    agro: 0.0
+  salt:
+    mine: 1.0
+    tailings: 0.85
+    industrial: 0.20
+    wwtp: 0.10
+    agro: 0.10
+  foam:
+    wwtp: 1.0
+    industrial: 0.70
+    agro: 0.20
+    tailings: 0.0
+    mine: 0.0
+  color:
+    industrial: 1.0
+    wwtp: 0.75
+    tailings: 0.10
+    mine: 0.10
+    agro: 0.0
+  turbid:
+    agro: 1.0
+    mine: 0.90
+    tailings: 0.30
+    wwtp: 0.20
+    industrial: 0.10
+  warm:
+    industrial: 1.0
+    wwtp: 0.30
+    tailings: 0.0
+    mine: 0.0
+    agro: 0.0
+  unknown:
+    tailings: 0.50
+    mine: 0.50
+    wwtp: 0.50
+    industrial: 0.50
+    agro: 0.50
+  normal:
+    tailings: 0.0
+    mine: 0.0
+    wwtp: 0.0
+    industrial: 0.0
+    agro: 0.0
+
+# Примеры объектов вверх по течению от базового поста (river_km >= 0).
+# Координаты (lat, lon) — заглушка до заполнения командой.
+sources:
+  - id: "src-wwtp-1"
+    name: "Очистные сооружения №1"
+    type: "wwtp"
+    lat: 56.8350
+    lon: 60.6120
+    river_km: 2.5
+
+  - id: "src-ind-1"
+    name: "Химпром-Север (ТЭЦ / гальваника)"
+    type: "industrial"
+    lat: 56.8510
+    lon: 60.6280
+    river_km: 4.8
+
+  - id: "src-tail-1"
+    name: "Хвостохранилище «Южное»"
+    type: "tailings"
+    lat: 56.8690
+    lon: 60.6410
+    river_km: 6.2
+
+  - id: "src-mine-1"
+    name: "Шахтный водоотлив «Восточная»"
+    type: "mine"
+    lat: 56.8890
+    lon: 60.6590
+    river_km: 8.5
+
+  - id: "src-agro-1"
+    name: "Агрокомплекс «Заречный»"
+    type: "agro"
+    lat: 56.9120
+    lon: 60.6800
+    river_km: 11.0
+
+  - id: "src-ind-2"
+    name: "Красильно-текстильный цех"
+    type: "industrial"
+    lat: 56.9400
+    lon: 60.7050
+    river_km: 14.5
+
+  - id: "src-tail-2"
+    name: "Отвал обогатительной фабрики"
+    type: "tailings"
+    lat: 56.9680
+    lon: 60.7310
+    river_km: 18.0

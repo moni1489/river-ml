@@ -1,0 +1,349 @@
+{
+  "note": "Координаты (lat, lon) и перечень объектов в configs/sources.yaml являются заглушкой до заполнения командой.",
+  "params": {
+    "decay_length_km": 10.0,
+    "flow_speed_kmh": 3.6,
+    "n_sources": 7
+  },
+  "sources": [
+    {
+      "id": "src-wwtp-1",
+      "name": "Очистные сооружения №1",
+      "type": "wwtp",
+      "lat": 56.835,
+      "lon": 60.612,
+      "river_km": 2.5
+    },
+    {
+      "id": "src-ind-1",
+      "name": "Химпром-Север (ТЭЦ / гальваника)",
+      "type": "industrial",
+      "lat": 56.851,
+      "lon": 60.628,
+      "river_km": 4.8
+    },
+    {
+      "id": "src-tail-1",
+      "name": "Хвостохранилище «Южное»",
+      "type": "tailings",
+      "lat": 56.869,
+      "lon": 60.641,
+      "river_km": 6.2
+    },
+    {
+      "id": "src-mine-1",
+      "name": "Шахтный водоотлив «Восточная»",
+      "type": "mine",
+      "lat": 56.889,
+      "lon": 60.659,
+      "river_km": 8.5
+    },
+    {
+      "id": "src-agro-1",
+      "name": "Агрокомплекс «Заречный»",
+      "type": "agro",
+      "lat": 56.912,
+      "lon": 60.68,
+      "river_km": 11.0
+    },
+    {
+      "id": "src-ind-2",
+      "name": "Красильно-текстильный цех",
+      "type": "industrial",
+      "lat": 56.94,
+      "lon": 60.705,
+      "river_km": 14.5
+    },
+    {
+      "id": "src-tail-2",
+      "name": "Отвал обогатительной фабрики",
+      "type": "tailings",
+      "lat": 56.968,
+      "lon": 60.731,
+      "river_km": 18.0
+    }
+  ],
+  "top3_by_event_type": {
+    "acid": [
+      {
+        "id": "src-tail-1",
+        "type": "tailings",
+        "score": 0.45036046812170405,
+        "name": "Хвостохранилище «Южное»",
+        "river_km": 6.2
+      },
+      {
+        "id": "src-mine-1",
+        "type": "mine",
+        "score": 0.26836989387136906,
+        "name": "Шахтный водоотлив «Восточная»",
+        "river_km": 8.5
+      },
+      {
+        "id": "src-tail-2",
+        "type": "tailings",
+        "score": 0.1383861965602522,
+        "name": "Отвал обогатительной фабрики",
+        "river_km": 18.0
+      }
+    ],
+    "alkali": [
+      {
+        "id": "src-ind-1",
+        "type": "industrial",
+        "score": 0.37400946172796157,
+        "name": "Химпром-Север (ТЭЦ / гальваника)",
+        "river_km": 4.8
+      },
+      {
+        "id": "src-wwtp-1",
+        "type": "wwtp",
+        "score": 0.3138188748296874,
+        "name": "Очистные сооружения №1",
+        "river_km": 2.5
+      },
+      {
+        "id": "src-ind-2",
+        "type": "industrial",
+        "score": 0.14178064303125254,
+        "name": "Красильно-текстильный цех",
+        "river_km": 14.5
+      }
+    ],
+    "salt": [
+      {
+        "id": "src-tail-1",
+        "type": "tailings",
+        "score": 0.3498465071914322,
+        "name": "Хвостохранилище «Южное»",
+        "river_km": 6.2
+      },
+      {
+        "id": "src-mine-1",
+        "type": "mine",
+        "score": 0.327017418449432,
+        "name": "Шахтный водоотлив «Восточная»",
+        "river_km": 8.5
+      },
+      {
+        "id": "src-tail-2",
+        "type": "tailings",
+        "score": 0.10750039343379487,
+        "name": "Отвал обогатительной фабрики",
+        "river_km": 18.0
+      }
+    ],
+    "turbid": [
+      {
+        "id": "src-mine-1",
+        "type": "mine",
+        "score": 0.32888949081383967,
+        "name": "Шахтный водоотлив «Восточная»",
+        "river_km": 8.5
+      },
+      {
+        "id": "src-agro-1",
+        "type": "agro",
+        "score": 0.2845993255441932,
+        "name": "Агрокомплекс «Заречный»",
+        "river_km": 11.0
+      },
+      {
+        "id": "src-tail-1",
+        "type": "tailings",
+        "score": 0.1379801054679998,
+        "name": "Хвостохранилище «Южное»",
+        "river_km": 6.2
+      }
+    ],
+    "color": [
+      {
+        "id": "src-ind-1",
+        "type": "industrial",
+        "score": 0.3990811822482626,
+        "name": "Химпром-Север (ТЭЦ / гальваника)",
+        "river_km": 4.8
+      },
+      {
+        "id": "src-wwtp-1",
+        "type": "wwtp",
+        "score": 0.3767126849552483,
+        "name": "Очистные сооружения №1",
+        "river_km": 2.5
+      },
+      {
+        "id": "src-ind-2",
+        "type": "industrial",
+        "score": 0.15128490701656758,
+        "name": "Красильно-текстильный цех",
+        "river_km": 14.5
+      }
+    ],
+    "foam": [
+      {
+        "id": "src-wwtp-1",
+        "type": "wwtp",
+        "score": 0.5398132642870825,
+        "name": "Очистные сооружения №1",
+        "river_km": 2.5
+      },
+      {
+        "id": "src-ind-1",
+        "type": "industrial",
+        "score": 0.30022984428717,
+        "name": "Химпром-Север (ТЭЦ / гальваника)",
+        "river_km": 4.8
+      },
+      {
+        "id": "src-ind-2",
+        "type": "industrial",
+        "score": 0.11381204150169075,
+        "name": "Красильно-текстильный цех",
+        "river_km": 14.5
+      }
+    ],
+    "warm": [
+      {
+        "id": "src-ind-1",
+        "type": "industrial",
+        "score": 0.569261136947426,
+        "name": "Химпром-Север (ТЭЦ / гальваника)",
+        "river_km": 4.8
+      },
+      {
+        "id": "src-ind-2",
+        "type": "industrial",
+        "score": 0.21579724126822522,
+        "name": "Красильно-текстильный цех",
+        "river_km": 14.5
+      },
+      {
+        "id": "src-wwtp-1",
+        "type": "wwtp",
+        "score": 0.21494162178434884,
+        "name": "Очистные сооружения №1",
+        "river_km": 2.5
+      }
+    ],
+    "unknown": [
+      {
+        "id": "src-wwtp-1",
+        "type": "wwtp",
+        "score": 0.25157633410615515,
+        "name": "Очистные сооружения №1",
+        "river_km": 2.5
+      },
+      {
+        "id": "src-ind-1",
+        "type": "industrial",
+        "score": 0.19988585104194584,
+        "name": "Химпром-Север (ТЭЦ / гальваника)",
+        "river_km": 4.8
+      },
+      {
+        "id": "src-tail-1",
+        "type": "tailings",
+        "score": 0.17377241074301458,
+        "name": "Хвостохранилище «Южное»",
+        "river_km": 6.2
+      }
+    ]
+  },
+  "release_time_examples": {
+    "event_type": "acid",
+    "single_post": {
+      "post": "post-1",
+      "t_detect_s": 1778414400.0,
+      "t_detect_iso": "2026-05-10T12:00:00+00:00",
+      "estimates": [
+        {
+          "source_id": "src-tail-1",
+          "source_name": "Хвостохранилище «Южное»",
+          "source_type": "tailings",
+          "river_km": 6.2,
+          "t_release_s": 1778408200.0,
+          "travel_time_h": 1.7222222222222223,
+          "t_release_iso": "2026-05-10T10:16:40+00:00"
+        },
+        {
+          "source_id": "src-mine-1",
+          "source_name": "Шахтный водоотлив «Восточная»",
+          "source_type": "mine",
+          "river_km": 8.5,
+          "t_release_s": 1778405900.0,
+          "travel_time_h": 2.361111111111111,
+          "t_release_iso": "2026-05-10T09:38:20+00:00"
+        },
+        {
+          "source_id": "src-tail-2",
+          "source_name": "Отвал обогатительной фабрики",
+          "source_type": "tailings",
+          "river_km": 18.0,
+          "t_release_s": 1778396400.0,
+          "travel_time_h": 5.0,
+          "t_release_iso": "2026-05-10T07:00:00+00:00"
+        }
+      ]
+    },
+    "two_posts": {
+      "post_1_km": 0.0,
+      "post_2_km": -5.0,
+      "t_detect_1_s": 1778414400.0,
+      "t_detect_2_s": 1778419520.0,
+      "flow_speed_kmh": 3.6,
+      "observed_lag_s": 5120.0,
+      "expected_lag_s": 5000.0,
+      "lag_mismatch_s": 120.0,
+      "implied_flow_speed_kmh": 3.515625,
+      "t_detect_1_iso": "2026-05-10T12:00:00+00:00",
+      "t_detect_2_iso": "2026-05-10T13:25:20+00:00",
+      "estimates": [
+        {
+          "source_id": "src-tail-1",
+          "source_name": "Хвостохранилище «Южное»",
+          "source_type": "tailings",
+          "river_km": 6.2,
+          "t_release_post1_s": 1778408200.0,
+          "t_release_post2_s": 1778408320.0,
+          "t_release_s": 1778408260.0,
+          "discrepancy_s": 120.0,
+          "travel_time_post1_h": 1.7222222222222223,
+          "travel_time_post2_h": 3.1111111111111107,
+          "t_release_post1_iso": "2026-05-10T10:16:40+00:00",
+          "t_release_post2_iso": "2026-05-10T10:18:40+00:00",
+          "t_release_iso": "2026-05-10T10:17:40+00:00"
+        },
+        {
+          "source_id": "src-mine-1",
+          "source_name": "Шахтный водоотлив «Восточная»",
+          "source_type": "mine",
+          "river_km": 8.5,
+          "t_release_post1_s": 1778405900.0,
+          "t_release_post2_s": 1778406020.0,
+          "t_release_s": 1778405960.0,
+          "discrepancy_s": 120.0,
+          "travel_time_post1_h": 2.361111111111111,
+          "travel_time_post2_h": 3.75,
+          "t_release_post1_iso": "2026-05-10T09:38:20+00:00",
+          "t_release_post2_iso": "2026-05-10T09:40:20+00:00",
+          "t_release_iso": "2026-05-10T09:39:20+00:00"
+        },
+        {
+          "source_id": "src-tail-2",
+          "source_name": "Отвал обогатительной фабрики",
+          "source_type": "tailings",
+          "river_km": 18.0,
+          "t_release_post1_s": 1778396400.0,
+          "t_release_post2_s": 1778396520.0,
+          "t_release_s": 1778396460.0,
+          "discrepancy_s": 120.0,
+          "travel_time_post1_h": 5.0,
+          "travel_time_post2_h": 6.388888888888888,
+          "t_release_post1_iso": "2026-05-10T07:00:00+00:00",
+          "t_release_post2_iso": "2026-05-10T07:02:00+00:00",
+          "t_release_iso": "2026-05-10T07:01:00+00:00"
+        }
+      ]
+    }
+  }
+}
