@@ -1,0 +1,17 @@
+{
+  "window": 30,
+  "k": 8.0,
+  "consec": 3,
+  "min_channels": 2,
+  "max_freeze": 600,
+  "eps": {
+    "ph": 0.001908008855091192,
+    "ec": 4.088590403771163e-06,
+    "t_water": 0.009999999999999787,
+    "turb": 0.000262089128446794
+  },
+  "tuned_on": "gecco2019",
+  "false_alarms_per_hour": 9.930349631059926,
+  "median_latency_samples": 2.0,
+  "event_recall": 0.8378378378378378
+}

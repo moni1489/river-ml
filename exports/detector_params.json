@@ -1,0 +1,17 @@
+{
+  "window": 30,
+  "k": 6.0,
+  "consec": 5,
+  "min_channels": 2,
+  "max_freeze": 600,
+  "eps": {
+    "ph": 0.009999999999999787,
+    "ec": 1.0,
+    "t_water": 0.09999999999999964,
+    "turb": 0.0009999999999999974
+  },
+  "tuned_on": "gecco2018",
+  "false_alarms_per_hour": 32.02690845276396,
+  "median_latency_samples": 0.0,
+  "event_recall": 0.6274509803921569
+}
