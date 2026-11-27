@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import time
+import zlib
 from collections import deque
 from pathlib import Path
 from typing import Mapping
@@ -65,6 +66,13 @@ def michelson_contrast(checker_bgr: np.ndarray) -> float:
     if denom <= 1e-6:
         return 0.0
     return float((p95 - p5) / denom)
+
+
+def compute_frame_hash(frame: np.ndarray, size: tuple[int, int] = (32, 18)) -> str:
+    """CRC32-хеш уменьшенного серого кадра для выявления залипших/повторяющихся кадров."""
+    gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    thumb = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+    return f"{zlib.crc32(np.ascontiguousarray(thumb).tobytes()):08x}"
 
 
 def delta_e76(
@@ -163,9 +171,10 @@ class FeatureExtractor:
 
         de_raw = delta_e76((L_mean, a_mean, b_mean), base_lab)
         if base_c > 1e-6:
-            turbidity_raw = float(np.clip(1.0 - contrast / base_c, 0.0, 1.0))
+            turbidity_raw = float(1.0 - contrast / base_c)
         else:
             turbidity_raw = 0.0
+        turbidity_clipped = float(np.clip(turbidity_raw, 0.0, 1.0))
 
         top_h = max(1, int(round(water.shape[0] * 0.2)))
         L_top = L_arr[:top_h, :]
@@ -173,7 +182,7 @@ class FeatureExtractor:
         foam_frac_raw = float(np.mean((L_top > 90.0) & (chroma_top < 10.0)))
 
         self._de_hist.append(de_raw)
-        self._turb_hist.append(turbidity_raw)
+        self._turb_hist.append(turbidity_clipped)
         self._foam_hist.append(foam_frac_raw)
 
         de = float(np.median(np.asarray(self._de_hist, dtype=np.float64)))
@@ -183,6 +192,7 @@ class FeatureExtractor:
         water_gray = cv2.cvtColor(water, cv2.COLOR_BGR2GRAY)
         lap = cv2.Laplacian(water_gray, cv2.CV_64F)
         texture = float(np.std(lap))
+        frame_hash = compute_frame_hash(frame)
 
         return CameraFeatures(
             node=self.node,
@@ -197,6 +207,9 @@ class FeatureExtractor:
             dE_raw=de_raw,
             turbidity_raw=turbidity_raw,
             foam_frac_raw=foam_frac_raw,
+            contrast=contrast,
+            contrast_base=base_c,
+            frame_hash=frame_hash,
             frame=frame_path,
         )
 

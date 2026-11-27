@@ -67,8 +67,11 @@ class CameraFeatures(_Strict):
     foam_frac: float = Field(ge=0, le=1)
     texture: float
     dE_raw: float | None = Field(default=None, description="сырой ΔE76 до медианного сглаживания")
-    turbidity_raw: float | None = Field(default=None, description="сырая мутность до медианного сглаживания")
+    turbidity_raw: float | None = Field(default=None, description="сырая мутность 1 - C/C_base без обрезки в [0, 1]")
     foam_frac_raw: float | None = Field(default=None, ge=0, le=1, description="сырая доля пены до сглаживания")
+    contrast: float | None = Field(default=None, description="текущий контраст Майкельсона шахматки C")
+    contrast_base: float | None = Field(default=None, description="базовый контраст шахматки C_base")
+    frame_hash: str | None = Field(default=None, description="CRC32 уменьшенного кадра для отладки повторов")
     frame: str | None = None
 
 

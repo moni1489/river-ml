@@ -374,3 +374,36 @@ def test_list_cameras_and_cmd_list_set_resolution_before_read(tmp_path, capsys):
     assert "cam=0: 1280x720 @ 30.00 fps [DSHOW]" in out
     cap_cli.set.assert_any_call(cv2.CAP_PROP_FRAME_WIDTH, 1280)
     cap_cli.set.assert_any_call(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+
+
+def test_raw_contrast_unclipped_turbidity_and_frame_hash(tmp_path):
+    # Базовый кадр со средним контрастом; следующий — с более высоким контрастом (C > C_base)
+    base_frame = _make_synthetic_frame(checker_low=70, checker_high=180, checker_tile=6)
+    sharper_frame = _make_synthetic_frame(checker_low=10, checker_high=245, checker_tile=6)
+
+    ext = FeatureExtractor(rois=ROIS, baseline_frames=2, smooth_frames=3)
+    f1 = ext.extract(base_frame, recv_ts=1.0)
+    f2 = ext.extract(base_frame, recv_ts=2.0)
+    assert f1.frame_hash is not None and len(f1.frame_hash) == 8
+    assert f1.frame_hash == f2.frame_hash  # одинаковые кадры → одинаковый frame_hash
+
+    f_sharp = ext.extract(sharper_frame, recv_ts=3.0)
+    assert f_sharp.frame_hash != f1.frame_hash
+    assert f_sharp.contrast is not None and f_sharp.contrast_base is not None
+    assert f_sharp.contrast > f_sharp.contrast_base
+    # turbidity_raw = 1 - C / C_base БЕЗ обрезки в 0 (отрицательное значение при росте контраста)
+    assert f_sharp.turbidity_raw == pytest.approx(1.0 - f_sharp.contrast / f_sharp.contrast_base)
+    assert f_sharp.turbidity_raw < 0.0
+    # turbidity остаётся в [0, 1]
+    assert f_sharp.turbidity == pytest.approx(0.0)
+
+    # Проверяем запись новых полей в JSONL и валидацию без поломки схемы CameraFeatures
+    out_jsonl = tmp_path / "debug_cam.jsonl"
+    write_features_jsonl(out_jsonl, f_sharp)
+    loaded = json.loads(out_jsonl.read_text(encoding="utf-8").strip())
+    assert loaded["contrast"] == pytest.approx(f_sharp.contrast)
+    assert loaded["contrast_base"] == pytest.approx(f_sharp.contrast_base)
+    assert loaded["turbidity_raw"] == pytest.approx(f_sharp.turbidity_raw)
+    assert loaded["frame_hash"] == f_sharp.frame_hash
+    parsed = CameraFeatures.model_validate(loaded)
+    assert parsed.turbidity_raw == pytest.approx(f_sharp.turbidity_raw)
