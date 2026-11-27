@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from riverml.detect.mad import MadParams, run_detector
+from riverml.detect.mad import MAD_TO_SIGMA, MadParams, run_detector
 from riverml.schemas import DetectorParams
 
 
@@ -57,11 +57,13 @@ def score_events(alarm: np.ndarray, label: np.ndarray, index: pd.DatetimeIndex, 
     true_onsets = int(onsets.size - false)
 
     normal = ~covered
+    hours = float("nan")
     if normal.any() and len(index) > 1:
-        step_h = float(np.median(np.diff(index.asi8))) / 3.6e12
-        hours = normal.sum() * step_h
-    else:
-        hours = float("nan")
+        dt = pd.Series(index).diff().median()
+        if pd.notna(dt):
+            step_s = dt.total_seconds()
+            if step_s > 0:
+                hours = float(normal.sum()) * (step_s / 3600.0)
 
     return EventMetrics(
         n_events=len(events),
@@ -75,15 +77,18 @@ def score_events(alarm: np.ndarray, label: np.ndarray, index: pd.DatetimeIndex, 
     )
 
 
-def noise_eps(df: pd.DataFrame, channels: tuple[str, ...]) -> dict[str, float]:
-    """eps = σ шума сенсора по последовательным разностям (вне событий).
+def noise_eps(df: pd.DataFrame, channels: tuple[str, ...], window: int = 30) -> dict[str, float]:
+    """eps = max(1.4826 * median(rolling(window).MAD вне событий), квант).
 
     Нужен для чужих датасетов: единицы и уровень шума у них другие,
     фиксированный eps из configs/ под наши датчики заглушил бы канал.
 
     Данные часто квантованы (pH 8.36 → 8.35): медиана разностей = 0, и eps≈0
-    давал бы тревогу на каждый шаг квантования. Поэтому eps не меньше шага кванта.
+    давал бы тревогу на каждый шаг квантования. Поэтому берём скользящий MAD
+    и ограничиваем снизу 5-м перцентилем ненулевых последовательных разностей.
     """
+    if window < 1:
+        raise ValueError(f"некорректное окно: {window}")
     normal = df.loc[~df["label"]]
     out = {}
     for ch in channels:
@@ -93,7 +98,16 @@ def noise_eps(df: pd.DataFrame, channels: tuple[str, ...]) -> dict[str, float]:
         nz = d[d > 0]
         if nz.empty:  # константный канал — сигнала нет, детектировать нечего
             continue
-        sigma = 1.4826 * float(d.median()) / np.sqrt(2)
+        vals = normal[ch].dropna().to_numpy(dtype=np.float64)
+        if vals.size >= window:
+            w = np.lib.stride_tricks.sliding_window_view(vals, window)
+            med = np.median(w, axis=1, keepdims=True)
+            mad = np.median(np.abs(w - med), axis=1)
+            med_mad = float(np.median(mad))
+        else:
+            med = float(np.median(vals))
+            med_mad = float(np.median(np.abs(vals - med)))
+        sigma = MAD_TO_SIGMA * med_mad
         out[ch] = max(sigma, float(nz.quantile(0.05)))
     return out
 
@@ -101,7 +115,12 @@ def noise_eps(df: pd.DataFrame, channels: tuple[str, ...]) -> dict[str, float]:
 def _eval_one(p: MadParams, data: tuple) -> dict:
     vals, channels, label, index = data
     alarm = run_detector(vals, channels, p) == 2
-    return {"k": p.k, "consec": p.consec, **asdict(score_events(alarm, label, index))}
+    return {
+        "k": p.k,
+        "consec": p.consec,
+        "max_freeze": p.max_freeze,
+        **asdict(score_events(alarm, label, index)),
+    }
 
 
 def tune(
@@ -110,12 +129,16 @@ def tune(
     base: MadParams,
     ks: tuple[float, ...] = (2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 8.0),
     consecs: tuple[int, ...] = (1, 2, 3, 5),
+    max_freezes: tuple[int, ...] = (30, 60, 120),
     max_fa_per_hour: float = 0.05,
 ) -> tuple[pd.DataFrame, MadParams]:
-    """Сетка k × consec. Выбор: макс. recall при FA/час ≤ порога, при равенстве — меньше задержка."""
+    """Сетка k × consec × max_freeze. Выбор: макс. recall при FA/час ≤ порога, при равенстве — меньше задержка."""
     vals = df[list(channels)].to_numpy(dtype=np.float64)
     label = df["label"].to_numpy(dtype=bool)
-    configs = [replace(base, k=k, consec=c) for k, c in itertools.product(ks, consecs)]
+    configs = [
+        replace(base, k=k, consec=c, max_freeze=mf)
+        for k, c, mf in itertools.product(ks, consecs, max_freezes)
+    ]
     workers = min(len(configs), os.cpu_count() or 1)
     with ProcessPoolExecutor(max_workers=workers) as ex:
         results = list(ex.map(_eval_one, configs, itertools.repeat((vals, channels, label, df.index))))
@@ -126,13 +149,16 @@ def tune(
     best = pool.sort_values(
         ["recall", "false_alarms_per_hour", "median_latency_samples"], ascending=[False, True, True]
     ).iloc[0]
-    return grid, replace(base, k=float(best.k), consec=int(best.consec))
+    return grid, replace(base, k=float(best.k), consec=int(best.consec), max_freeze=int(best.max_freeze))
 
 
 def export(grid: pd.DataFrame, best: MadParams, dataset: str, out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     grid.to_csv(out / f"tune_grid_{dataset}.csv", index=False)
-    row = grid[(grid.k == best.k) & (grid.consec == best.consec)].iloc[0]
+    mask = (grid.k == best.k) & (grid.consec == best.consec)
+    if "max_freeze" in grid.columns:
+        mask = mask & (grid.max_freeze == best.max_freeze)
+    row = grid[mask].iloc[0]
     params = DetectorParams(
         window=best.window, k=best.k, consec=best.consec, min_channels=best.min_channels,
         max_freeze=best.max_freeze, eps=dict(best.eps), tuned_on=dataset,
@@ -151,17 +177,19 @@ def _plot(grid: pd.DataFrame, path: Path) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, ax = plt.subplots(figsize=(7, 4.5))
-    for c, g in grid.groupby("consec"):
+    fig, ax = plt.subplots(figsize=(8, 5))
+    group_cols = ["consec", "max_freeze"] if "max_freeze" in grid.columns else ["consec"]
+    for key, g in grid.groupby(group_cols):
         g = g.sort_values("k")
-        ax.plot(g.false_alarms_per_hour, g.recall, marker="o", label=f"consec={c}")
+        label = f"consec={key[0]}, max_freeze={key[1]}" if isinstance(key, tuple) else f"consec={key}"
+        ax.plot(g.false_alarms_per_hour, g.recall, marker="o", label=label, alpha=0.85)
         for _, r in g.iterrows():
-            ax.annotate(f"k={r.k:g}", (r.false_alarms_per_hour, r.recall), fontsize=7, alpha=0.7)
+            ax.annotate(f"k={r.k:g}", (r.false_alarms_per_hour, r.recall), fontsize=6.5, alpha=0.65)
     ax.set_xscale("symlog", linthresh=0.01)
     ax.set_xlabel("ложные тревоги в час")
     ax.set_ylabel("доля пойманных событий")
     ax.grid(alpha=0.3)
-    ax.legend()
+    ax.legend(fontsize=7, ncol=2)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)

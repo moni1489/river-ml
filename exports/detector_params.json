@@ -3,7 +3,7 @@
   "k": 6.0,
   "consec": 5,
   "min_channels": 2,
-  "max_freeze": 600,
+  "max_freeze": 60,
   "eps": {
     "ph": 0.009999999999999787,
     "ec": 1.0,
@@ -11,7 +11,7 @@
     "turb": 0.0009999999999999974
   },
   "tuned_on": "gecco2018",
-  "false_alarms_per_hour": 32.02690845276396,
+  "false_alarms_per_hour": 0.029833284586136294,
   "median_latency_samples": 0.0,
   "event_recall": 0.6274509803921569
 }

@@ -86,7 +86,9 @@ def test_gecco_loader_and_tune(gecco_dir):
     assert df.label.sum() == 90
     p = MadParams(eps={"ph": 0.02, "ec": 0.001, "t_water": 0.05, "turb": 0.01})
     grid, best = tune(df, ("ph", "ec"), p, ks=(3.0, 5.0), consecs=(1, 3))
-    assert len(grid) == 4
+    assert len(grid) == 12
+    assert set(grid["max_freeze"]) == {30, 60, 120}
+    assert best.max_freeze in {30, 60, 120}
     assert grid.recall.max() == 1.0
 
 

@@ -32,7 +32,7 @@ class MadParams:
     k: float = 4.0
     consec: int = 3
     min_channels: int = 2
-    max_freeze: int = 600
+    max_freeze: int = 60
     eps: Mapping[str, float] = field(default_factory=lambda: {"ph": 0.02, "ec": 5.0, "t_water": 0.05, "turb": 0.01})
 
     def __post_init__(self) -> None:
@@ -41,23 +41,42 @@ class MadParams:
 
 
 class _Ring:
-    __slots__ = ("buf", "n", "i")
+    __slots__ = ("_buf", "_cap", "n", "i", "_med_mad")
 
     def __init__(self, size: int) -> None:
-        self.buf = np.empty(size, dtype=np.float64)
+        self._buf: list[float] = [0.0] * size
+        self._cap = size
         self.n = 0
         self.i = 0
+        self._med_mad: tuple[float, float] | None = None
 
     def push(self, x: float) -> None:
-        self.buf[self.i] = x
-        self.i = (self.i + 1) % self.buf.size
-        self.n = min(self.n + 1, self.buf.size)
+        self._buf[self.i] = x
+        self.i = (self.i + 1) % self._cap
+        if self.n < self._cap:
+            self.n += 1
+        self._med_mad = None
 
     def values(self) -> np.ndarray:
-        return self.buf[: self.n] if self.n < self.buf.size else self.buf
+        return np.asarray(self._buf[: self.n] if self.n < self._cap else self._buf, dtype=np.float64)
+
+    def med_mad(self) -> tuple[float, float]:
+        cached = self._med_mad
+        if cached is not None:
+            return cached
+        s = sorted(self._buf[: self.n] if self.n < self._cap else self._buf)
+        n = len(s)
+        mid = n >> 1
+        med = s[mid] if n & 1 else 0.5 * (s[mid - 1] + s[mid])
+        devs = sorted(abs(v - med) for v in s)
+        mad = devs[mid] if n & 1 else 0.5 * (devs[mid - 1] + devs[mid])
+        res = (med, mad)
+        self._med_mad = res
+        return res
 
     def clear(self) -> None:
         self.n = self.i = 0
+        self._med_mad = None
 
 
 @dataclass
@@ -84,9 +103,7 @@ class MadDetector:
         w = self._win[ch]
         if w.n < max(5, self.p.window // 2):  # прогрев
             return None
-        v = w.values()
-        med = float(np.median(v))
-        mad = float(np.median(np.abs(v - med)))
+        med, mad = w.med_mad()
         return abs(x - med) / (MAD_TO_SIGMA * mad + self.p.eps[ch])
 
     def update(self, sample: Mapping[str, float | None]) -> Step:
