@@ -7,3 +7,6 @@ data/sessions/*
 data/clean/*
 !data/**/.gitkeep
 *.part
+*.jpg
+!exports/**/*.jpg
+data/logs/
