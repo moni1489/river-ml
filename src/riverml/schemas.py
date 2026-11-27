@@ -112,6 +112,22 @@ class Evidence(_Strict):
     frame: str | None = None
 
 
+class ExplanationItem(_Strict):
+    """Один фактор объяснения решения ML-модели (Explainable AI).
+
+    `contribution` — относительный вклад признака в процентах `0..100`
+    (`|shap_i| / sum(|shap|) * 100`).
+    """
+
+    feature: str = Field(description="Человекочитаемое название признака")
+    value: float = Field(description="Значение признака в текущем окне")
+    contribution: float = Field(
+        ge=0.0,
+        le=100.0,
+        description="Относительный вклад признака в решение модели, % (0..100)",
+    )
+
+
 class Event(_Strict):
     """water/<node>/event — от river-ml (service.py)."""
     schema_: str = Field(default="event.v1", alias="schema")
@@ -128,6 +144,10 @@ class Event(_Strict):
     context: Context = Context()
     suspects: list[Suspect] = Field(default_factory=list)
     evidence: Evidence = Evidence()
+    explanation: list[ExplanationItem] | None = Field(
+        default=None,
+        description="Топ-K причин решения ML-классификатора",
+    )
     model_version: str
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)

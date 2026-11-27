@@ -209,6 +209,36 @@
       "title": "Evidence",
       "type": "object"
     },
+    "ExplanationItem": {
+      "additionalProperties": false,
+      "description": "Один фактор объяснения решения ML-модели (Explainable AI).\n\n`contribution` — относительный вклад признака в процентах `0..100`\n(`|shap_i| / sum(|shap|) * 100`).",
+      "properties": {
+        "feature": {
+          "description": "Человекочитаемое название признака",
+          "title": "Feature",
+          "type": "string"
+        },
+        "value": {
+          "description": "Значение признака в текущем окне",
+          "title": "Value",
+          "type": "number"
+        },
+        "contribution": {
+          "description": "Относительный вклад признака в решение модели, % (0..100)",
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "title": "Contribution",
+          "type": "number"
+        }
+      },
+      "required": [
+        "feature",
+        "value",
+        "contribution"
+      ],
+      "title": "ExplanationItem",
+      "type": "object"
+    },
     "Level": {
       "enum": [
         "green",
@@ -334,6 +364,22 @@
         "telemetry_seq": null,
         "frame": null
       }
+    },
+    "explanation": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/ExplanationItem"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Топ-K причин решения ML-классификатора",
+      "title": "Explanation"
     },
     "model_version": {
       "title": "Model Version",

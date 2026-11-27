@@ -24,9 +24,9 @@ from riverml.context import ContextConfig, WeatherClient, daylight_from_light_ra
 from riverml.detect.mad import MadDetector, MadParams
 from riverml.features.window import PHOTO_CAPTURE_MODES, FeatureWindow, WindowFeatures, compute_ec25
 from riverml.models.baseline import LGBMDiurnalBaseline, SeasonalBaseline
-from riverml.models.classifier import load_classifier, predict_proba
+from riverml.models.classifier import explain, load_classifier, predict_proba
 from riverml.models.rules import RuleClassifier
-from riverml.schemas import CameraFeatures, Context, EdgeState, Event, EventType, Evidence, Level, Telemetry
+from riverml.schemas import CameraFeatures, Context, EdgeState, Event, EventType, Evidence, ExplanationItem, Level, Telemetry
 from riverml.vision.capture import VisionConfig, load_vision_config
 
 DEFAULT_BASELINE_MODELS: dict[str, Path] = {
@@ -484,6 +484,11 @@ class NodePipeline:
             self._event_id = uuid.uuid4().hex
 
         event_type, proba, model_ver = self._classify(wf, level_out.level)
+        explanation: list[ExplanationItem] | None = None
+        if self.ml_model is not None and not isinstance(self.ml_model.get("estimator"), RuleClassifier):
+            raw_expl = explain(wf, self.ml_model, predicted_class=event_type, top_k=3)
+            explanation = [ExplanationItem.model_validate(item) for item in raw_expl]
+
         ev = Event(
             event_id=self._event_id,
             node=self.node,
@@ -502,6 +507,7 @@ class NodePipeline:
                 downgraded=level_out.downgraded,
             ),
             evidence=Evidence(telemetry_seq=wf.telemetry_seq, frame=wf.latest_frame),
+            explanation=explanation,
             model_version=model_ver,
         )
 

@@ -42,6 +42,104 @@
       "title": "Texture",
       "type": "number"
     },
+    "dE_raw": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "сырой ΔE76 до медианного сглаживания",
+      "title": "De Raw"
+    },
+    "turbidity_raw": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "сырая мутность 1 - C/C_base без обрезки в [0, 1]",
+      "title": "Turbidity Raw"
+    },
+    "foam_frac_raw": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "сырая доля пены до сглаживания",
+      "title": "Foam Frac Raw"
+    },
+    "contrast": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "текущий контраст Майкельсона шахматки C",
+      "title": "Contrast"
+    },
+    "contrast_base": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "базовый контраст шахматки C_base",
+      "title": "Contrast Base"
+    },
+    "frame_hash": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "CRC32 уменьшенного кадра для отладки повторов",
+      "title": "Frame Hash"
+    },
+    "capture": {
+      "anyOf": [
+        {
+          "enum": [
+            "video",
+            "photo_scheduled",
+            "photo_burst"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "режим съёмки кадра: video, photo_scheduled или photo_burst",
+      "title": "Capture"
+    },
     "frame": {
       "anyOf": [
         {

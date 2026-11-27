@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from catboost import CatBoostClassifier
+from catboost import CatBoostClassifier, Pool
 from lightgbm import LGBMClassifier
 from sklearn.metrics import confusion_matrix, f1_score
 from sklearn.model_selection import GroupKFold
@@ -55,6 +55,39 @@ FEATURE_NAMES: tuple[str, ...] = (
     "rel_max_abs_delta_ec25",
     "rel_slope_ec25",
 )
+
+FEATURE_LABELS_RU: dict[str, str] = {
+    "delta_ph": "ΔpH",
+    "delta_ec25": "ΔEC25 (мкСм/см)",
+    "delta_t_water": "ΔT воды (°C)",
+    "delta_dE": "Δ цвета воды (ΔE)",
+    "delta_turbidity": "Δ мутности",
+    "delta_foam_frac": "Δ доли пены",
+    "slope_ph": "скорость изменения pH",
+    "slope_ec25": "скорость изменения EC25",
+    "slope_t_water": "скорость изменения T воды",
+    "slope_dE": "скорость изменения цвета (ΔE)",
+    "slope_turbidity": "скорость изменения мутности",
+    "slope_foam_frac": "скорость изменения доли пены",
+    "max_abs_delta_ph": "пиковое |ΔpH|",
+    "max_abs_delta_ec25": "пиковое |ΔEC25| (мкСм/см)",
+    "max_abs_delta_t_water": "пиковое |ΔT воды| (°C)",
+    "max_abs_delta_dE": "пиковое |Δ цвета воды|",
+    "max_abs_delta_turbidity": "пиковая |Δ мутности|",
+    "max_abs_delta_foam_frac": "пиковая |Δ доли пены|",
+    "baseline_ph": "базовый pH",
+    "baseline_ec25": "базовый EC25 (мкСм/см)",
+    "baseline_t_water": "базовая T воды (°C)",
+    "baseline_dE": "базовый ΔE",
+    "baseline_turbidity": "базовая мутность",
+    "baseline_foam_frac": "базовая доля пены",
+    "current_dE": "ΔE цвета воды",
+    "current_foam_frac": "доля пены",
+    "current_turbidity": "мутность",
+    "rel_delta_ec25": "отн. ΔEC25",
+    "rel_max_abs_delta_ec25": "пиковое отн. |ΔEC25|",
+    "rel_slope_ec25": "отн. скорость изменения EC25",
+}
 
 
 @dataclass
@@ -605,6 +638,182 @@ def predict_proba(
     raw_proba = np.asarray(est.predict_proba(X_row), dtype=np.float64)
     aligned = _align_proba(raw_proba, est.classes_)[0]
     return {EventType(name): float(aligned[i]) for i, name in enumerate(CLASS_NAMES)}
+
+
+def _explain_rules(
+    feat_dict: Mapping[str, float],
+    rule_clf: RuleClassifier,
+    *,
+    predicted_class: str | EventType | None = None,
+    top_k: int = 3,
+) -> list[dict[str, Any]]:
+    cfg = rule_clf.cfg
+    target = (
+        predicted_class.value
+        if isinstance(predicted_class, EventType)
+        else (str(predicted_class) if predicted_class is not None else None)
+    )
+
+    ph_scale = abs(cfg.acid_delta_ph_max) if target == EventType.ACID.value else cfg.alkali_delta_ph_min
+    rule_specs: list[tuple[str, float, float]] = [
+        ("delta_ph", feat_dict.get("delta_ph", float("nan")), max(ph_scale, 1e-6)),
+        ("rel_delta_ec25", feat_dict.get("rel_delta_ec25", float("nan")), max(cfg.salt_rel_ec25_min, 1e-6)),
+        ("delta_turbidity", feat_dict.get("delta_turbidity", float("nan")), max(cfg.turbid_delta_turbidity_min, 1e-6)),
+        ("current_dE", feat_dict.get("current_dE", float("nan")), max(cfg.color_de_min, 1e-6)),
+        ("current_foam_frac", feat_dict.get("current_foam_frac", float("nan")), max(cfg.foam_frac_min, 1e-6)),
+        ("delta_t_water", feat_dict.get("delta_t_water", float("nan")), max(cfg.warm_delta_t_water_min, 1e-6)),
+    ]
+
+    directional: list[tuple[str, float, float]] = []
+    magnitude: list[tuple[str, float, float]] = []
+    for name, val, thresh in rule_specs:
+        if not math.isfinite(val):
+            continue
+        if name == "delta_ph":
+            if target == EventType.ACID.value:
+                dir_score = max(0.0, -val) / thresh
+            elif target == EventType.ALKALI.value:
+                dir_score = max(0.0, val) / thresh
+            else:
+                dir_score = abs(val) / thresh
+        else:
+            dir_score = max(0.0, val) / thresh
+        directional.append((name, float(val), dir_score))
+        magnitude.append((name, float(val), abs(val) / thresh))
+
+    if not directional:
+        return []
+
+    dir_total = sum(s for _, _, s in directional)
+    if dir_total > 0.0:
+        scored = directional
+        total = dir_total
+    else:
+        mag_total = sum(s for _, _, s in magnitude)
+        if mag_total > 0.0:
+            scored = magnitude
+            total = mag_total
+        else:
+            scored = [(n, v, 1.0) for n, v, _ in directional]
+            total = float(len(scored))
+
+    scored.sort(key=lambda item: item[2], reverse=True)
+    return [
+        {
+            "feature": FEATURE_LABELS_RU.get(name, name),
+            "value": val,
+            "contribution": min(100.0, max(0.0, round(score / total * 100.0, 1))),
+        }
+        for name, val, score in scored[:top_k]
+    ]
+
+
+def _extract_shap_vector(
+    est: Any,
+    X_row: pd.DataFrame,
+    classes: Sequence[str],
+    class_idx: int,
+    n_features: int,
+) -> np.ndarray:
+    if isinstance(est, CatBoostClassifier):
+        pool = Pool(X_row)
+        shap_raw = np.asarray(est.get_feature_importance(pool, type="ShapValues"), dtype=np.float64)
+        if shap_raw.ndim == 3:
+            return shap_raw[0, class_idx, :n_features]
+        if shap_raw.ndim == 2:
+            raw_vec = shap_raw[0, :n_features]
+            return raw_vec if (len(classes) < 2 or class_idx == 1) else -raw_vec
+        raise ValueError(f"Неожиданная форма ShapValues CatBoost: {shap_raw.shape}")
+
+    if isinstance(est, LGBMClassifier):
+        contrib_raw = np.asarray(est.predict_proba(X_row, pred_contrib=True), dtype=np.float64)
+        if len(classes) <= 2 and contrib_raw.shape[-1] == n_features + 1:
+            raw_vec = contrib_raw[0, :n_features]
+            return raw_vec if (len(classes) < 2 or class_idx == 1) else -raw_vec
+        contrib_mat = contrib_raw[0].reshape(len(classes), n_features + 1)
+        return contrib_mat[class_idx, :n_features]
+
+    if hasattr(est, "feature_importances_"):
+        imp = np.asarray(est.feature_importances_, dtype=np.float64)
+        if imp.shape == (n_features,):
+            return imp
+    return np.ones(n_features, dtype=np.float64)
+
+
+def explain(
+    features: WindowFeatures | Mapping[str, float | None],
+    model: Mapping[str, Any] | RuleClassifier,
+    *,
+    predicted_class: str | EventType | None = None,
+    top_k: int = 3,
+) -> list[dict[str, Any]]:
+    """Возвращает топ-K признаков, объясняющих решение модели для одного окна.
+
+    Для `CatBoostClassifier` используются `ShapValues` для целевого класса
+    (или `argmax` от `predict_proba`, если `predicted_class` не задан либо отсутствует в `classes_`).
+    Также поддерживаются `LGBMClassifier` (`pred_contrib=True`) и `RuleClassifier`.
+
+    `contribution` возвращается в процентах `0..100` как нормированный вклад
+    `|shap_i| / sum(|shap|) * 100` (округление до 0.1%). Приоритет отдаётся признакам
+    с конечным значением (`math.isfinite`), с fallback на ненулевой SHAP при нехватке.
+    """
+    if top_k <= 0:
+        return []
+
+    feat_dict = extract_feature_dict(features)
+    if isinstance(model, RuleClassifier):
+        return _explain_rules(feat_dict, model, predicted_class=predicted_class, top_k=top_k)
+
+    est = model["estimator"]
+    if isinstance(est, RuleClassifier):
+        return _explain_rules(feat_dict, est, predicted_class=predicted_class, top_k=top_k)
+
+    feat_names = list(model.get("feature_names", FEATURE_NAMES))
+    X_row = pd.DataFrame(
+        [[feat_dict.get(name, float("nan")) for name in feat_names]],
+        columns=feat_names,
+        dtype=np.float64,
+    )
+
+    classes = [str(c) for c in est.classes_]
+    raw_proba = np.asarray(est.predict_proba(X_row), dtype=np.float64)[0]
+    if predicted_class is not None:
+        target = predicted_class.value if isinstance(predicted_class, EventType) else str(predicted_class)
+        class_idx = classes.index(target) if target in classes else int(np.argmax(raw_proba))
+    else:
+        class_idx = int(np.argmax(raw_proba))
+
+    shap_vec = _extract_shap_vector(est, X_row, classes, class_idx, len(feat_names))
+    clean_shap = np.where(np.isfinite(shap_vec), shap_vec, 0.0)
+    abs_shap = np.abs(clean_shap)
+    total_abs = float(np.sum(abs_shap))
+
+    finite_indices = [i for i, name in enumerate(feat_names) if math.isfinite(feat_dict.get(name, float("nan")))]
+    finite_indices.sort(key=lambda i: (float(abs_shap[i]), float(clean_shap[i])), reverse=True)
+
+    selected: list[tuple[int, float]] = [
+        (i, float(feat_dict[feat_names[i]])) for i in finite_indices[:top_k]
+    ]
+    if len(selected) < top_k:
+        used = {i for i, _ in selected}
+        fallback_indices = [i for i in range(len(feat_names)) if i not in used and abs_shap[i] > 0.0]
+        fallback_indices.sort(key=lambda i: float(abs_shap[i]), reverse=True)
+        for i in fallback_indices[: top_k - len(selected)]:
+            raw_val = feat_dict.get(feat_names[i], float("nan"))
+            selected.append((i, float(raw_val) if math.isfinite(raw_val) else 0.0))
+
+    result: list[dict[str, Any]] = []
+    for i, val in selected:
+        name = feat_names[i]
+        pct = min(100.0, max(0.0, round(float(abs_shap[i]) / total_abs * 100.0, 1))) if total_abs > 0.0 else 0.0
+        result.append(
+            {
+                "feature": FEATURE_LABELS_RU.get(name, name),
+                "value": val,
+                "contribution": pct,
+            }
+        )
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
