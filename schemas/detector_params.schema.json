@@ -1,0 +1,96 @@
+{
+  "additionalProperties": false,
+  "description": "exports/detector_params.json — константы для прошивки ESP32.",
+  "properties": {
+    "window": {
+      "minimum": 5,
+      "title": "Window",
+      "type": "integer"
+    },
+    "k": {
+      "exclusiveMinimum": 0,
+      "title": "K",
+      "type": "number"
+    },
+    "consec": {
+      "minimum": 1,
+      "title": "Consec",
+      "type": "integer"
+    },
+    "min_channels": {
+      "minimum": 1,
+      "title": "Min Channels",
+      "type": "integer"
+    },
+    "max_freeze": {
+      "minimum": 1,
+      "title": "Max Freeze",
+      "type": "integer"
+    },
+    "eps": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Eps",
+      "type": "object"
+    },
+    "tuned_on": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tuned On"
+    },
+    "false_alarms_per_hour": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "False Alarms Per Hour"
+    },
+    "median_latency_samples": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Median Latency Samples"
+    },
+    "event_recall": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Event Recall"
+    }
+  },
+  "required": [
+    "window",
+    "k",
+    "consec",
+    "min_channels",
+    "max_freeze",
+    "eps"
+  ],
+  "title": "DetectorParams",
+  "type": "object"
+}

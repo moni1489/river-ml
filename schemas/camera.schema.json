@@ -1,0 +1,71 @@
+{
+  "additionalProperties": false,
+  "description": "water/<node>/camera — от vision-процесса.",
+  "properties": {
+    "node": {
+      "title": "Node",
+      "type": "string"
+    },
+    "recv_ts": {
+      "title": "Recv Ts",
+      "type": "number"
+    },
+    "L": {
+      "title": "L",
+      "type": "number"
+    },
+    "a": {
+      "title": "A",
+      "type": "number"
+    },
+    "b": {
+      "title": "B",
+      "type": "number"
+    },
+    "dE": {
+      "description": "ΔE76 относительно базового кадра",
+      "title": "De",
+      "type": "number"
+    },
+    "turbidity": {
+      "description": "падение контраста шахматки относительно базы, 0..1",
+      "title": "Turbidity",
+      "type": "number"
+    },
+    "foam_frac": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Foam Frac",
+      "type": "number"
+    },
+    "texture": {
+      "title": "Texture",
+      "type": "number"
+    },
+    "frame": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Frame"
+    }
+  },
+  "required": [
+    "node",
+    "recv_ts",
+    "L",
+    "a",
+    "b",
+    "dE",
+    "turbidity",
+    "foam_frac",
+    "texture"
+  ],
+  "title": "CameraFeatures",
+  "type": "object"
+}

@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "EdgeState": {
+      "enum": [
+        "normal",
+        "suspect",
+        "alarm"
+      ],
+      "title": "EdgeState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "water/<node>/telemetry — от ESP32.",
+  "properties": {
+    "node": {
+      "title": "Node",
+      "type": "string"
+    },
+    "ts": {
+      "description": "unix time с ESP32 (может быть не синхронизирован)",
+      "title": "Ts",
+      "type": "integer"
+    },
+    "seq": {
+      "title": "Seq",
+      "type": "integer"
+    },
+    "ph": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ph"
+    },
+    "ec_us_cm": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ec Us Cm"
+    },
+    "ec25_us_cm": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ec25 Us Cm"
+    },
+    "t_water_c": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "T Water C"
+    },
+    "light_raw": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Light Raw"
+    },
+    "edge_state": {
+      "$ref": "#/$defs/EdgeState",
+      "default": "normal"
+    },
+    "recv_ts": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "время приёма на сервере; по нему идёт склейка",
+      "title": "Recv Ts"
+    }
+  },
+  "required": [
+    "node",
+    "ts",
+    "seq"
+  ],
+  "title": "Telemetry",
+  "type": "object"
+}

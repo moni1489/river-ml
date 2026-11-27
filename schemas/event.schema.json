@@ -1,0 +1,353 @@
+{
+  "$defs": {
+    "Baseline": {
+      "additionalProperties": false,
+      "properties": {
+        "ph": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ph"
+        },
+        "ec25_us_cm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ec25 Us Cm"
+        },
+        "t_water_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T Water C"
+        }
+      },
+      "title": "Baseline",
+      "type": "object"
+    },
+    "Context": {
+      "additionalProperties": false,
+      "properties": {
+        "rain_mm_24h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rain Mm 24H"
+        },
+        "snowmelt": {
+          "default": false,
+          "title": "Snowmelt",
+          "type": "boolean"
+        },
+        "daylight": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Daylight"
+        },
+        "downgraded": {
+          "default": false,
+          "description": "уровень снижен из-за погоды (смыв)",
+          "title": "Downgraded",
+          "type": "boolean"
+        }
+      },
+      "title": "Context",
+      "type": "object"
+    },
+    "Delta": {
+      "additionalProperties": false,
+      "properties": {
+        "ph": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ph"
+        },
+        "ec25_us_cm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ec25 Us Cm"
+        },
+        "t_water_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T Water C"
+        },
+        "dE": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "De"
+        },
+        "turbidity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turbidity"
+        }
+      },
+      "title": "Delta",
+      "type": "object"
+    },
+    "EventType": {
+      "enum": [
+        "normal",
+        "acid",
+        "alkali",
+        "salt",
+        "turbid",
+        "color",
+        "foam",
+        "warm",
+        "unknown"
+      ],
+      "title": "EventType",
+      "type": "string"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "telemetry_seq": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "диапазон seq замеров",
+          "title": "Telemetry Seq"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame"
+        }
+      },
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Level": {
+      "enum": [
+        "green",
+        "yellow",
+        "orange",
+        "red"
+      ],
+      "title": "Level",
+      "type": "string"
+    },
+    "Suspect": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "score"
+      ],
+      "title": "Suspect",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "water/<node>/event — от river-ml (service.py).",
+  "properties": {
+    "schema": {
+      "default": "event.v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "event_id": {
+      "title": "Event Id",
+      "type": "string"
+    },
+    "node": {
+      "title": "Node",
+      "type": "string"
+    },
+    "ts": {
+      "title": "Ts",
+      "type": "number"
+    },
+    "level": {
+      "$ref": "#/$defs/Level"
+    },
+    "event_type": {
+      "$ref": "#/$defs/EventType"
+    },
+    "proba": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/EventType"
+      },
+      "title": "Proba",
+      "type": "object"
+    },
+    "signals": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Signals",
+      "type": "array"
+    },
+    "baseline": {
+      "$ref": "#/$defs/Baseline",
+      "default": {
+        "ph": null,
+        "ec25_us_cm": null,
+        "t_water_c": null
+      }
+    },
+    "delta": {
+      "$ref": "#/$defs/Delta",
+      "default": {
+        "ph": null,
+        "ec25_us_cm": null,
+        "t_water_c": null,
+        "dE": null,
+        "turbidity": null
+      }
+    },
+    "duration_s": {
+      "default": 0.0,
+      "title": "Duration S",
+      "type": "number"
+    },
+    "context": {
+      "$ref": "#/$defs/Context",
+      "default": {
+        "rain_mm_24h": null,
+        "snowmelt": false,
+        "daylight": null,
+        "downgraded": false
+      }
+    },
+    "suspects": {
+      "items": {
+        "$ref": "#/$defs/Suspect"
+      },
+      "title": "Suspects",
+      "type": "array"
+    },
+    "evidence": {
+      "$ref": "#/$defs/Evidence",
+      "default": {
+        "telemetry_seq": null,
+        "frame": null
+      }
+    },
+    "model_version": {
+      "title": "Model Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event_id",
+    "node",
+    "ts",
+    "level",
+    "event_type",
+    "model_version"
+  ],
+  "title": "Event",
+  "type": "object"
+}
