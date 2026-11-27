@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,7 @@ import yaml
 from riverml.alarm.levels import AlarmConfig, AlarmMachine
 from riverml.context import ContextConfig, WeatherClient, daylight_from_light_raw
 from riverml.detect.mad import MadDetector, MadParams
-from riverml.features.window import FeatureWindow, WindowFeatures, compute_ec25
+from riverml.features.window import PHOTO_CAPTURE_MODES, FeatureWindow, WindowFeatures, compute_ec25
 from riverml.models.baseline import LGBMDiurnalBaseline, SeasonalBaseline
 from riverml.models.classifier import load_classifier, predict_proba
 from riverml.models.rules import RuleClassifier
@@ -131,7 +132,13 @@ class NodePipeline:
         self.stale_s = float(stale_s)
         self.cam_stale_s = float(stale_s if cam_stale_s is None else cam_stale_s)
         self.photo_cam_stale_s = float(photo_cam_stale_s)
-        self.window = FeatureWindow(buffer_s=max(300.0, self.cam_stale_s), feature_s=60.0, baseline_s=120.0)
+        self.window = FeatureWindow(
+            buffer_s=max(300.0, self.cam_stale_s),
+            feature_s=60.0,
+            baseline_s=120.0,
+            photo_window_n=5,
+            photo_baseline_n=6,
+        )
         self.classifier = classifier
         self.ml_model = ml_model
         self._model_version = model_version or (
@@ -154,6 +161,13 @@ class NodePipeline:
             "camera_turbid": 0,
             "camera_foam": 0,
         }
+        self._cam_active: dict[str, bool] = {
+            "camera_color": False,
+            "camera_turbid": False,
+            "camera_foam": False,
+        }
+        self._pending_cams: deque[tuple[float, CameraFeatures]] = deque()
+        self._burst_hist: deque[tuple[float, CameraFeatures]] = deque()
 
     def ingest_telemetry(self, msg: Telemetry) -> float:
         if self.camera_only:
@@ -178,6 +192,11 @@ class NodePipeline:
         ts = self.window.push_camera(msg)
         if self._last_cam is None or ts >= self._last_cam[0]:
             self._last_cam = (ts, msg)
+        if msg.capture in PHOTO_CAPTURE_MODES:
+            self._pending_cams.append((ts, msg))
+        else:
+            self._pending_cams.clear()
+            self._burst_hist.clear()
         return ts
 
     def _build_baseline_frame(
@@ -324,6 +343,96 @@ class NodePipeline:
             return EventType.UNKNOWN, proba, self._model_version
         return best_type, proba, self._model_version
 
+    def _drain_pending_photos(self, now: float) -> list[tuple[float, CameraFeatures]]:
+        ready: list[tuple[float, CameraFeatures]] = []
+        kept: deque[tuple[float, CameraFeatures]] = deque()
+        for ts, cam in self._pending_cams:
+            if ts <= now + 1e-9:
+                ready.append((ts, cam))
+            else:
+                kept.append((ts, cam))
+        self._pending_cams = kept
+        ready.sort(key=lambda item: item[0])
+        return ready
+
+    def _update_camera_signals(
+        self,
+        now: float,
+        fresh_cam: CameraFeatures | None,
+        signals: list[str],
+        severity: float,
+    ) -> float:
+        new_photos = self._drain_pending_photos(now)
+        if fresh_cam is None:
+            for sig_name in self._cam_consec:
+                self._cam_consec[sig_name] = 0
+                self._cam_active[sig_name] = False
+            self._burst_hist.clear()
+            return severity
+
+        rcfg = self.classifier.cfg
+        turb_thresh = getattr(rcfg, "turbid_delta_min", rcfg.turbid_delta_turbidity_min)
+        cam_specs = (
+            ("camera_color", "dE", rcfg.color_de_min, getattr(rcfg, "color_consec", 3)),
+            ("camera_turbid", "turbidity", turb_thresh, getattr(rcfg, "turbid_consec", 3)),
+            ("camera_foam", "foam_frac", rcfg.foam_frac_min, getattr(rcfg, "foam_consec", 3)),
+        )
+
+        is_photo = fresh_cam.capture in PHOTO_CAPTURE_MODES or bool(new_photos)
+        if not is_photo:
+            for sig_name, attr, thresh, req_consec in cam_specs:
+                val = float(getattr(fresh_cam, attr))
+                if math.isfinite(val) and val > thresh:
+                    self._cam_consec[sig_name] += 1
+                    if self._cam_consec[sig_name] >= req_consec:
+                        self._cam_active[sig_name] = True
+                        if sig_name not in signals:
+                            signals.append(sig_name)
+                        severity = max(severity, val / thresh)
+                else:
+                    self._cam_consec[sig_name] = 0
+                    self._cam_active[sig_name] = False
+            return severity
+
+        for ts, cam in new_photos:
+            if cam.capture == "photo_burst":
+                while self._burst_hist and self._burst_hist[0][0] < ts - 15.0:
+                    self._burst_hist.popleft()
+                self._burst_hist.append((ts, cam))
+                for sig_name, attr, thresh, req_consec in cam_specs:
+                    val = float(getattr(cam, attr))
+                    if math.isfinite(val) and val > thresh:
+                        self._cam_consec[sig_name] += 1
+                        hits = sum(
+                            1
+                            for _, f in self._burst_hist
+                            if math.isfinite(float(getattr(f, attr))) and float(getattr(f, attr)) > thresh
+                        )
+                        if hits >= 2 or req_consec <= 1:
+                            self._cam_consec[sig_name] = max(self._cam_consec[sig_name], req_consec)
+                        self._cam_active[sig_name] = self._cam_consec[sig_name] >= req_consec
+                    else:
+                        self._cam_consec[sig_name] = 0
+                        self._cam_active[sig_name] = False
+            else:
+                self._burst_hist.clear()
+                for sig_name, attr, thresh, req_consec in cam_specs:
+                    val = float(getattr(cam, attr))
+                    if math.isfinite(val) and val > thresh:
+                        self._cam_consec[sig_name] += 1
+                        self._cam_active[sig_name] = self._cam_consec[sig_name] >= min(req_consec, 2)
+                    else:
+                        self._cam_consec[sig_name] = 0
+                        self._cam_active[sig_name] = False
+
+        for sig_name, attr, thresh, _ in cam_specs:
+            if self._cam_active[sig_name]:
+                if sig_name not in signals:
+                    signals.append(sig_name)
+                val = float(getattr(fresh_cam, attr))
+                severity = max(severity, val / thresh if (math.isfinite(val) and val > thresh) else 1.0)
+        return severity
+
     def step(self, now: float, context: Context | None = None) -> Event | None:
         """Выполняет один тик конвейера на время `now` и возвращает Event при необходимости."""
         now = float(now)
@@ -336,26 +445,7 @@ class NodePipeline:
             signals = list(det_step.flags)
         severity = float(det_step.severity)
 
-        if fresh_cam is not None:
-            rcfg = self.classifier.cfg
-            turb_thresh = getattr(rcfg, "turbid_delta_min", rcfg.turbid_delta_turbidity_min)
-            cam_checks = (
-                ("camera_color", fresh_cam.dE, rcfg.color_de_min, getattr(rcfg, "color_consec", 3)),
-                ("camera_turbid", fresh_cam.turbidity, turb_thresh, getattr(rcfg, "turbid_consec", 3)),
-                ("camera_foam", fresh_cam.foam_frac, rcfg.foam_frac_min, getattr(rcfg, "foam_consec", 3)),
-            )
-            for sig_name, val, thresh, req_consec in cam_checks:
-                if math.isfinite(val) and val > thresh:
-                    self._cam_consec[sig_name] += 1
-                    if self._cam_consec[sig_name] >= req_consec:
-                        if sig_name not in signals:
-                            signals.append(sig_name)
-                        severity = max(severity, val / thresh)
-                else:
-                    self._cam_consec[sig_name] = 0
-        else:
-            for sig_name in self._cam_consec:
-                self._cam_consec[sig_name] = 0
+        severity = self._update_camera_signals(now, fresh_cam, signals, severity)
 
         win_state = det_step.state
         if win_state is EdgeState.NORMAL and (

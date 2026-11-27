@@ -11,6 +11,8 @@ import numpy as np
 from riverml.schemas import Baseline, CameraFeatures, Delta, EdgeState, Telemetry
 
 CHANNELS: tuple[str, ...] = ("ph", "ec25", "t_water", "dE", "turbidity", "foam_frac")
+CAMERA_CHANNELS: tuple[str, ...] = ("dE", "turbidity", "foam_frac")
+PHOTO_CAPTURE_MODES: tuple[str, ...] = ("photo_scheduled", "photo_burst")
 
 
 def compute_ec25(
@@ -95,14 +97,20 @@ class FeatureWindow:
         buffer_s: float = 300.0,
         feature_s: float = 60.0,
         baseline_s: float = 120.0,
+        photo_window_n: int = 5,
+        photo_baseline_n: int = 6,
     ) -> None:
         if buffer_s <= 0 or feature_s <= 0 or baseline_s <= 0:
             raise ValueError("Длительности окон должны быть > 0")
         if feature_s > buffer_s or baseline_s > buffer_s:
             raise ValueError("feature_s и baseline_s не должны превышать buffer_s")
+        if photo_window_n < 1 or photo_baseline_n < 1:
+            raise ValueError("photo_window_n и photo_baseline_n должны быть >= 1")
         self.buffer_s = float(buffer_s)
         self.feature_s = float(feature_s)
         self.baseline_s = float(baseline_s)
+        self.photo_window_n = int(photo_window_n)
+        self.photo_baseline_n = int(photo_baseline_n)
 
         self._buf: dict[str, deque[tuple[float, float]]] = {ch: deque() for ch in CHANNELS}
         self._seq_buf: deque[tuple[float, int]] = deque()
@@ -113,6 +121,7 @@ class FeatureWindow:
         self._frozen_baseline: dict[str, float | None] = dict.fromkeys(CHANNELS)
         self._committed_ts: float = -math.inf
         self._max_ts: float = -math.inf
+        self._cam_is_photo: bool = False
 
     @property
     def frozen(self) -> bool:
@@ -120,13 +129,22 @@ class FeatureWindow:
 
     def _prune(self, ref_ts: float) -> None:
         cutoff = ref_ts - self.buffer_s
-        for q in self._buf.values():
-            while q and q[0][0] < cutoff:
-                q.popleft()
+        min_photo_keep = max(self.photo_window_n, self.photo_baseline_n)
+        for ch, q in self._buf.items():
+            if self._cam_is_photo and ch in CAMERA_CHANNELS:
+                while len(q) > min_photo_keep and q[0][0] < cutoff:
+                    q.popleft()
+            else:
+                while q and q[0][0] < cutoff:
+                    q.popleft()
         while self._seq_buf and self._seq_buf[0][0] < cutoff:
             self._seq_buf.popleft()
-        while self._frame_buf and self._frame_buf[0][0] < cutoff:
-            self._frame_buf.popleft()
+        if self._cam_is_photo:
+            while len(self._frame_buf) > min_photo_keep and self._frame_buf[0][0] < cutoff:
+                self._frame_buf.popleft()
+        else:
+            while self._frame_buf and self._frame_buf[0][0] < cutoff:
+                self._frame_buf.popleft()
 
     def push_telemetry(self, msg: Telemetry) -> float:
         """Добавляет сообщение телеметрии в 5-минутный буфер и возвращает timestamp."""
@@ -142,8 +160,9 @@ class FeatureWindow:
         return ts
 
     def push_camera(self, msg: CameraFeatures) -> float:
-        """Добавляет признаки камеры в 5-минутный буфер и возвращает timestamp."""
+        """Добавляет признаки камеры в буфер и возвращает timestamp."""
         ts = float(msg.recv_ts)
+        self._cam_is_photo = msg.capture in PHOTO_CAPTURE_MODES
         vals = {"dE": msg.dE, "turbidity": msg.turbidity, "foam_frac": msg.foam_frac}
         for ch, val in vals.items():
             if val is not None and math.isfinite(val):
@@ -165,22 +184,30 @@ class FeatureWindow:
                 for t, v in self._buf[ch]:
                     if self._committed_ts < t <= now:
                         nh.append((t, v))
-                while nh and nh[0][0] < base_cutoff:
-                    nh.popleft()
+                if self._cam_is_photo and ch in CAMERA_CHANNELS:
+                    while len(nh) > self.photo_baseline_n:
+                        nh.popleft()
+                else:
+                    while nh and nh[0][0] < base_cutoff:
+                        nh.popleft()
             self._committed_ts = max(self._committed_ts, now)
             return {ch: _median_vals(self._normal_hist[ch]) for ch in CHANNELS}
 
         if not self._frozen:
-            self._frozen_baseline = {
-                ch: _median_vals([(t, v) for t, v in self._normal_hist[ch] if t >= base_cutoff])
-                for ch in CHANNELS
-            }
+            frozen: dict[str, float | None] = {}
+            for ch in CHANNELS:
+                if self._cam_is_photo and ch in CAMERA_CHANNELS:
+                    pts = list(self._normal_hist[ch])[-self.photo_baseline_n :]
+                else:
+                    pts = [(t, v) for t, v in self._normal_hist[ch] if t >= base_cutoff]
+                frozen[ch] = _median_vals(pts)
+            self._frozen_baseline = frozen
             self._frozen = True
         self._committed_ts = max(self._committed_ts, now)
         return dict(self._frozen_baseline)
 
     def compute(self, now: float, state: EdgeState = EdgeState.NORMAL) -> WindowFeatures:
-        """Обновляет состояние базы по `state` и вычисляет признаки окна 60 с на момент `now`."""
+        """Обновляет состояние базы по `state` и вычисляет признаки окна (60 с или N снимков в photo-режиме)."""
         now = float(now)
         self._max_ts = max(self._max_ts, now)
         self._prune(self._max_ts)
@@ -193,7 +220,10 @@ class FeatureWindow:
         max_abs_delta: dict[str, float | None] = {}
 
         for ch in CHANNELS:
-            pts = sorted((p for p in self._buf[ch] if win_start <= p[0] <= now), key=lambda p: p[0])
+            if self._cam_is_photo and ch in CAMERA_CHANNELS:
+                pts = sorted((p for p in self._buf[ch] if p[0] <= now), key=lambda p: p[0])[-self.photo_window_n :]
+            else:
+                pts = sorted((p for p in self._buf[ch] if win_start <= p[0] <= now), key=lambda p: p[0])
             cur = pts[-1][1] if pts else None
             base = baseline[ch]
             current[ch] = cur

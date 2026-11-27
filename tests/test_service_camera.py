@@ -9,10 +9,11 @@ import numpy as np
 import pytest
 
 from riverml.alarm.levels import AlarmConfig
+from riverml.features.window import FeatureWindow
 from riverml.models.classifier import CLASS_NAMES, load_classifier
 from riverml.models.rules import RuleClassifier
 from riverml.schemas import CameraFeatures, Context, EdgeState, Event, EventType, Level, Telemetry
-from riverml.service import NodePipeline, load_mad_params, main as service_main
+from riverml.service import NodePipeline, RiverService, load_mad_params, main as service_main, run_replay
 
 ROOT = Path(__file__).resolve().parents[1]
 SYNTH_DIR = ROOT / "data" / "sessions_synth"
@@ -458,3 +459,298 @@ def test_service_photo_mode_camera_timeout_2x_photo_interval():
     sample_1201, fresh_cam_1201, _ = pipe._detector_sample(t0 + 1201.0)
     assert fresh_cam_1201 is None
     assert "turb" not in sample_1201
+
+
+@pytest.mark.parametrize(
+    ("anomaly", "expected_type", "expected_signal"),
+    [
+        ("color", EventType.COLOR, "camera_color"),
+        ("turbid", EventType.TURBID, "camera_turbid"),
+    ],
+)
+def test_photo_burst_three_frames_in_single_tick(
+    anomaly: str,
+    expected_type: EventType,
+    expected_signal: str,
+):
+    pipe = NodePipeline(
+        "cam-burst",
+        load_mad_params(ROOT / "configs" / "detector.yaml"),
+        AlarmConfig.from_yaml(ROOT / "configs" / "alarm.yaml"),
+        RuleClassifier.from_yaml(ROOT / "configs" / "rules.yaml"),
+        cam_stale_s=1200.0,
+        photo_cam_stale_s=1200.0,
+        camera_only=True,
+    )
+    t0 = 1_700_000_000.0
+
+    # Нормальные плановые снимки для прогрева базы
+    for dt in (0.0, 60.0):
+        pipe.ingest_camera(
+            CameraFeatures(
+                node="cam-burst",
+                recv_ts=t0 + dt,
+                L=55.0,
+                a=0.0,
+                b=0.0,
+                dE=0.3,
+                turbidity=0.01,
+                foam_frac=0.0,
+                texture=1.0,
+                capture="photo_scheduled",
+            )
+        )
+        assert pipe.step(t0 + dt, context=Context()) is None
+
+    # Одиночный выброс в серии (1 из 3 кадров выше порога) НЕ должен срабатывать
+    for off, val in ((0.0, 0.4), (2.0, 0.5), (4.0, 9.0)):
+        pipe.ingest_camera(
+            CameraFeatures(
+                node="cam-burst",
+                recv_ts=t0 + 70.0 + off,
+                L=55.0,
+                a=0.0,
+                b=0.0,
+                dE=val if anomaly == "color" else 0.4,
+                turbidity=(0.25 if val > 6.0 else 0.01) if anomaly == "turbid" else 0.01,
+                foam_frac=0.0,
+                texture=1.0,
+                capture="photo_burst",
+            )
+        )
+    assert pipe.step(t0 + 75.0, context=Context()) is None
+    assert pipe._cam_active[expected_signal] is False
+
+    # Следующий нормальный плановый снимок сбрасывает счётчик
+    pipe.ingest_camera(
+        CameraFeatures(
+            node="cam-burst",
+            recv_ts=t0 + 120.0,
+            L=55.0,
+            a=0.0,
+            b=0.0,
+            dE=0.3,
+            turbidity=0.01,
+            foam_frac=0.0,
+            texture=1.0,
+            capture="photo_scheduled",
+        )
+    )
+    assert pipe.step(t0 + 120.0, context=Context()) is None
+
+    # Серия из 3 burst-кадров, пришедших за один 5-с интервал (t=130, 132, 134 -> step 135)
+    for off in (0.0, 2.0, 4.0):
+        pipe.ingest_camera(
+            CameraFeatures(
+                node="cam-burst",
+                recv_ts=t0 + 130.0 + off,
+                L=55.0,
+                a=0.0,
+                b=0.0,
+                dE=10.0 if anomaly == "color" else 0.5,
+                turbidity=0.30 if anomaly == "turbid" else 0.01,
+                foam_frac=0.0,
+                texture=1.0,
+                capture="photo_burst",
+            )
+        )
+    assert pipe.step(t0 + 135.0, context=Context()) is None
+    assert pipe._cam_consec[expected_signal] >= 3
+    assert pipe._cam_active[expected_signal] is True
+
+    # На промежуточных 5-с тиках сигнал удерживается до enter_s=10 (t=145 -> YELLOW)
+    assert pipe.step(t0 + 140.0, context=Context()) is None
+    ev = pipe.step(t0 + 145.0, context=Context())
+    assert ev is not None
+    assert ev.level is Level.YELLOW
+    assert ev.event_type is expected_type
+    assert expected_signal in ev.signals
+
+
+def test_photo_scheduled_consec_2_and_feature_window_last_n():
+    # 1. FeatureWindow в photo-режиме берёт последние N снимков и базу из нормальных снимков
+    # даже при интервале 600 с (много больше feature_s=60 и baseline_s=120)
+    fw = FeatureWindow(buffer_s=300.0, feature_s=60.0, baseline_s=120.0, photo_window_n=4, photo_baseline_n=4)
+    t0 = 1_700_000_000.0
+    for idx, dt in enumerate((0.0, 600.0, 1200.0)):
+        fw.push_camera(
+            CameraFeatures(
+                node="cam-sched",
+                recv_ts=t0 + dt,
+                L=55.0,
+                a=0.0,
+                b=0.0,
+                dE=0.2 + 0.1 * idx,
+                turbidity=0.01 + 0.01 * idx,
+                foam_frac=0.0,
+                texture=1.0,
+                capture="photo_scheduled",
+                frame=f"frames/s_{idx}.jpg",
+            )
+        )
+        wf_norm = fw.compute(t0 + dt, state=EdgeState.NORMAL)
+    assert not wf_norm.frozen
+    assert wf_norm.baseline["dE"] == pytest.approx(0.3)
+    assert wf_norm.baseline["turbidity"] == pytest.approx(0.02)
+
+    # Аномальный плановый снимок на t=1800 (через 600 с после предыдущего) -> база не пуста и заморожена
+    fw.push_camera(
+        CameraFeatures(
+            node="cam-sched",
+            recv_ts=t0 + 1800.0,
+            L=50.0,
+            a=1.0,
+            b=2.0,
+            dE=12.3,
+            turbidity=0.02,
+            foam_frac=0.0,
+            texture=1.0,
+            capture="photo_scheduled",
+            frame="frames/s_3.jpg",
+        )
+    )
+    wf_anom = fw.compute(t0 + 1805.0, state=EdgeState.SUSPECT)
+    assert wf_anom.frozen
+    assert wf_anom.baseline["dE"] == pytest.approx(0.3)
+    assert wf_anom.current["dE"] == pytest.approx(12.3)
+    assert wf_anom.delta["dE"] == pytest.approx(12.0)
+    assert wf_anom.slope["dE"] is not None and wf_anom.slope["dE"] > 0.0
+    assert wf_anom.latest_frame == "frames/s_3.jpg"
+
+    # 2. В NodePipeline 1 плановый снимок выше порога не даёт сигнал даже при 5-с тиках между снимками;
+    # 2-й последовательный плановый снимок активирует сигнал ровно на 2-м снимке
+    pipe = NodePipeline(
+        "cam-sched",
+        load_mad_params(ROOT / "configs" / "detector.yaml"),
+        AlarmConfig.from_yaml(ROOT / "configs" / "alarm.yaml"),
+        RuleClassifier.from_yaml(ROOT / "configs" / "rules.yaml"),
+        cam_stale_s=1200.0,
+        photo_cam_stale_s=1200.0,
+        camera_only=True,
+    )
+    pipe.ingest_camera(
+        CameraFeatures(
+            node="cam-sched", recv_ts=t0, L=55.0, a=0.0, b=0.0,
+            dE=0.3, turbidity=0.01, foam_frac=0.0, texture=1.0, capture="photo_scheduled",
+        )
+    )
+    assert pipe.step(t0, context=Context()) is None
+
+    # 1-й аномальный плановый снимок на t=600
+    pipe.ingest_camera(
+        CameraFeatures(
+            node="cam-sched", recv_ts=t0 + 600.0, L=50.0, a=1.0, b=2.0,
+            dE=10.0, turbidity=0.01, foam_frac=0.0, texture=1.0, capture="photo_scheduled",
+        )
+    )
+    for dt in range(600, 660, 5):
+        assert pipe.step(t0 + dt, context=Context()) is None
+        assert pipe._cam_consec["camera_color"] == 1
+        assert pipe._cam_active["camera_color"] is False
+
+    # 2-й аномальный плановый снимок на t=1200 -> сигнал сразу активен, через enter_s=10 -> YELLOW
+    pipe.ingest_camera(
+        CameraFeatures(
+            node="cam-sched", recv_ts=t0 + 1200.0, L=50.0, a=1.0, b=2.0,
+            dE=11.0, turbidity=0.01, foam_frac=0.0, texture=1.0, capture="photo_scheduled",
+        )
+    )
+    assert pipe.step(t0 + 1200.0, context=Context()) is None
+    assert pipe._cam_consec["camera_color"] == 2
+    assert pipe._cam_active["camera_color"] is True
+
+    assert pipe.step(t0 + 1205.0, context=Context()) is None
+    ev = pipe.step(t0 + 1210.0, context=Context())
+    assert ev is not None
+    assert ev.level is Level.YELLOW
+    assert ev.event_type is EventType.COLOR
+    assert "camera_color" in ev.signals
+
+
+def test_photo_mode_e2e_real_tea_and_turbid(tmp_path: Path):
+    def _build_photo_rows(rows: list[dict], labels: list[dict]) -> list[dict]:
+        t0 = float(rows[0]["recv_ts"])
+        selected: dict[int, dict] = {}
+
+        def nearest_idx(target_ts: float) -> int:
+            return min(range(len(rows)), key=lambda i: abs(float(rows[i]["recv_ts"]) - target_ts))
+
+        for dt in (0.0, 60.0, 120.0, 180.0, 240.0):
+            idx = nearest_idx(t0 + dt)
+            rec = dict(rows[idx])
+            rec["capture"] = "photo_scheduled"
+            selected[idx] = rec
+
+        for lb in labels:
+            if lb.get("conc") in ("conc1", "conc2"):
+                dose_ts = float(lb["t0"])
+                for off in (0.0, 2.0, 4.0):
+                    idx = nearest_idx(dose_ts + off)
+                    rec = dict(rows[idx])
+                    rec["capture"] = "photo_burst"
+                    selected[idx] = rec
+
+        return [selected[i] for i in sorted(selected)]
+
+    mad = load_mad_params(ROOT / "configs" / "detector.yaml")
+    alarm = AlarmConfig.from_yaml(ROOT / "configs" / "alarm.yaml")
+    clf = RuleClassifier.from_yaml(ROOT / "configs" / "rules.yaml")
+    ml = load_classifier(MODEL_PATH)
+
+    for name, expected_type, expected_sig in (
+        ("tea", EventType.COLOR, "camera_color"),
+        ("turbid", EventType.TURBID, "camera_turbid"),
+    ):
+        data_file = ROOT / "data" / f"{name}.jsonl"
+        labels_file = ROOT / "data" / "sessions_real" / name / "labels.jsonl"
+        if data_file.exists() and labels_file.exists():
+            rows = [json.loads(line) for line in data_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+            labels = [json.loads(line) for line in labels_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        else:
+            t0 = 1_700_000_000.0
+            rows = [
+                CameraFeatures(
+                    node="post-1",
+                    recv_ts=t0 + dt,
+                    L=55.0,
+                    a=0.0,
+                    b=0.0,
+                    dE=10.0 if (name == "tea" and dt >= 134) else 0.5,
+                    turbidity=0.30 if (name == "turbid" and dt >= 124) else 0.01,
+                    foam_frac=0.0,
+                    texture=1.0,
+                ).model_dump()
+                for dt in range(0, 242, 2)
+            ]
+            labels = [
+                {"t0": t0 + 134.0, "t1": t0 + 192.0, "cls": expected_type.value, "conc": "conc1"}
+                if name == "tea"
+                else {"t0": t0 + 124.0, "t1": t0 + 186.0, "cls": expected_type.value, "conc": "conc2"}
+            ]
+
+        photo_rows = _build_photo_rows(rows, labels)
+        sdir = tmp_path / f"photo_{name}"
+        sdir.mkdir()
+        (sdir / "camera.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in photo_rows) + "\n",
+            encoding="utf-8",
+        )
+        svc = RiverService(
+            mad,
+            alarm,
+            clf,
+            out_path=tmp_path / f"events_{name}.jsonl",
+            cam_stale_s=1200.0,
+            photo_cam_stale_s=1200.0,
+            ml_model=ml,
+            model_version="catboost-1",
+            camera_only=True,
+        )
+        events = run_replay(sdir, svc, speed=0.0)
+        assert events, f"Ожидались события в photo-режиме для {name}"
+        first_ev = events[0]
+        assert first_ev.level is Level.YELLOW
+        assert first_ev.event_type is expected_type
+        assert expected_sig in first_ev.signals
+        if name == "turbid":
+            assert all("camera_color" not in ev.signals for ev in events)
