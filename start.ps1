@@ -22,7 +22,7 @@ if ($SeparateWindows) {
   }
   RunWin "1 broker" $RML "uv run --no-sync python -m riverml.infra.broker"
   while (-not (Test-NetConnection localhost -Port 1883 -InformationLevel Quiet -WarningAction SilentlyContinue)) { Start-Sleep 1 }
-  RunWin "2 backend" "$AGYS\backend" "`$env:RIVERML_DIR='$RML'; `$env:CAMERA_URL='http://localhost:8090/stream'; uv run --no-sync uvicorn server:app --port 8000"
+  RunWin "2 backend" "$AGYS\backend" "`$env:RIVERML_DIR='$RML'; `$env:CAMERA_URL='http://127.0.0.1:8090/stream'; uv run --no-sync uvicorn server:app --port 8000"
   RunWin "3 ml" $RML "uv run --no-sync python -m riverml.service --host localhost"
   if (-not $NoCamera) { RunWin "4 camera" $RML "uv run --no-sync python -m riverml.vision run --cam $Cam --host localhost --preview-port 8090" }
   if ($Replay) {
@@ -82,7 +82,7 @@ try {
   Write-Host "[OK] 1 broker  (MQTT :1883)" -ForegroundColor Green
 
   $env:RIVERML_DIR = $RML
-  $env:CAMERA_URL  = "http://localhost:8090/stream"
+  $env:CAMERA_URL  = "http://127.0.0.1:8090/stream"
   $pBackend = Start-Bg "backend" "$AGYS\backend" $AgysPy @("-u", "-m", "uvicorn", "server:app", "--port", "8000")
   if (Wait-Port 8000 20) {
     Write-Host "[OK] 2 backend (http://localhost:8000)" -ForegroundColor Green
@@ -95,7 +95,20 @@ try {
 
   if (-not $NoCamera) {
     Start-Bg "camera" $RML $RmlPy @("-u", "-m", "riverml.vision", "run", "--cam", "$Cam", "--host", "localhost", "--preview-port", "8090") | Out-Null
-    Write-Host "[OK] 4 camera  (http://localhost:8090/stream)" -ForegroundColor Green
+    if (Wait-Port 8090 15) {
+      # Ждём первый захваченный кадр, чтобы браузер сразу открыл живой поток
+      $snapDeadline = (Get-Date).AddSeconds(8)
+      while ((Get-Date) -lt $snapDeadline) {
+        try {
+          $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8090/snapshot" -UseBasicParsing -TimeoutSec 2
+          if ($resp.StatusCode -eq 200) { break }
+        } catch {}
+        Start-Sleep -Milliseconds 300
+      }
+      Write-Host "[OK] 4 camera  (http://127.0.0.1:8090/stream, cam=$Cam)" -ForegroundColor Green
+    } else {
+      Write-Host "[!!] 4 camera не поднялась на :8090 (см. $LogDir\camera.err.log)" -ForegroundColor Yellow
+    }
   }
 
   if ($Replay) {
